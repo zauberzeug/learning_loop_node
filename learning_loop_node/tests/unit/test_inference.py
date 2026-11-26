@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from ...data_classes import Context, Detections, ModelInformation
+from ...data_classes import Context, Detections, Hyperparameter, ModelInformation
 from ...enums import TrainerState
 from ...globals import GLOBALS
 from ...trainer.exceptions import TrainingRefusedError
@@ -230,3 +230,19 @@ async def trainer_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> As
     yield trainer
     await trainer.abort_inference()
     await node.loop_communicator.shutdown()
+
+
+async def test_an_inference_runs_with_the_hyperparameters_of_its_models_training(trainer: DetectingTrainer,
+                                                                                 monkeypatch: pytest.MonkeyPatch):
+    declared = [Hyperparameter(name='detect_nms_iou_thres', type='float', default=0.45),
+                Hyperparameter(name='resolution', type='int', default=832, default_by_variant={'large': 1280})]
+    monkeypatch.setattr(DetectingTrainer, 'provided_hyperparameters', property(lambda _: declared))
+    trainer.node.data_exchanger.fetch_inference_image_uuids = AsyncMock(side_effect=OSError('loop unreachable'))
+
+    await trainer.begin_inference(CONTEXT.organization, CONTEXT.project,
+                                  {'inference_uuid': INFERENCE_ID, 'model_uuid': MODEL_ID, 'model_variant': 'large',
+                                   'hyperparameters': {'detect_nms_iou_thres': '0.6', 'epochs': 3}})
+
+    assert trainer.hyperparameters == {'detect_nms_iou_thres': 0.6, 'resolution': 1280, 'epochs': 3}
+    assert trainer.last_inference_io.load().hyperparameters == trainer.hyperparameters
+    await trainer.abort_inference()

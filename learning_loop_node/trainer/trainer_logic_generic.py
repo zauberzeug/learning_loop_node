@@ -119,6 +119,9 @@ class TrainerLogicGeneric(ABC):
 
     @property
     def hyperparameters(self) -> Dict[str, Any]:
+        """The hyperparameters of the training, or while an inference runs those of its model's training."""
+        if self._inference is not None:
+            return self._inference.hyperparameters
         assert self._training is not None, 'Training should have data'
         return self._training.hyperparameters
 
@@ -322,11 +325,14 @@ class TrainerLogicGeneric(ABC):
     async def begin_inference(self, organization: str, project: str, inference_config: Dict) -> None:
         """Called on `begin_inference` event from the Learning Loop: detect the images the loop lists for the inference
         with the model `model_uuid`, at `conf_threshold` if one is given, and upload the detections.
+        `hyperparameters` and `model_variant` are those of the model's training; while the inference runs,
+        `self.hyperparameters` returns them, resolved like a training's.
 
         The training slot is taken before anything is set up, so a refused inference leaves nothing behind.
 
         :raise TrainingRefusedError: if a training or an inference is active or a sibling node holds the training slot.
-        :raise ValueError: if the config lacks the inference or model uuid or has an invalid confidence.
+        :raise ValueError: if the config lacks the inference or model uuid or has an invalid confidence,
+            hyperparameters or model variant.
         """
         self._refuse_if_busy()
         context = Context(organization=organization, project=project)
@@ -336,11 +342,26 @@ class TrainerLogicGeneric(ABC):
         except Exception:
             self.training_slot.release()
             raise
+        inference.hyperparameters = self._resolved_for_inference(inference.hyperparameters, inference.model_variant)
         self._inference = inference
         self._inference_io = InferenceIO(inference.inference_folder, self.node.loop_communicator, context)
         self.last_inference_io.save(inference)
         logger.info('new inference initialized: %s', inference)
         self._begin_inference_task()
+
+    def _resolved_for_inference(self, received: dict[str, Any], variant: str | None) -> dict[str, Any]:
+        """The hyperparameters of the model's training, with the declared defaults for the ones it did not report.
+
+        A value that no longer fits its declaration is kept: the model was trained with it.
+        """
+        if not self.provided_hyperparameters:
+            return dict(received)
+        declared = for_variant(self.provided_hyperparameters, variant) if variant else self.provided_hyperparameters
+        try:
+            return resolve(declared, received)
+        except CriticalError as e:
+            logger.warning('the hyperparameters of the model do not fit the declared ones, keeping them: %s', e)
+            return {**resolve(declared, {}), **received}
 
     def _refuse_if_busy(self) -> None:
         """:raise TrainingRefusedError: if a training or an inference is active."""

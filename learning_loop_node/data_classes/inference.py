@@ -25,13 +25,17 @@ class Inference:
 
     model_uuid: str
     conf_threshold: float | None = None  # None: the model's own
+    # the hyperparameters of the model's training, which hold the trainer's settings for detecting, and its variant
+    hyperparameters: dict[str, Any] = field(default_factory=dict)
+    model_variant: str | None = None
     state: str = TrainerState.Initialized.value  # Initialized -> Detecting -> Detected -> DetectionUploading -> ReadyForCleanup
 
     start_time: float = field(default_factory=time.time)
 
     @classmethod
     def generate_inference(cls, project_folder: str, context: Context, data: dict[str, Any]) -> 'Inference':
-        """:raise ValueError: if `data` lacks the inference uuid or the model uuid, or has an invalid confidence."""
+        """:raise ValueError: if `data` lacks the inference uuid or the model uuid, or has an invalid confidence,
+            hyperparameters or model variant."""
         if not isinstance(data.get('inference_uuid'), str) or not data['inference_uuid']:
             raise ValueError('inference_uuid missing or not a str')
         if not isinstance(data.get('model_uuid'), str) or not data['model_uuid']:
@@ -42,6 +46,12 @@ class Inference:
                     or not 0 <= conf_threshold <= 1:
                 raise ValueError(f'conf_threshold must be a number from 0 to 1, not {conf_threshold!r}')
             conf_threshold = float(conf_threshold)
+        hyperparameters = data.get('hyperparameters') or {}
+        if not isinstance(hyperparameters, dict):
+            raise ValueError('hyperparameters must be a dict')
+        model_variant = data.get('model_variant')
+        if model_variant is not None and not isinstance(model_variant, str):
+            raise ValueError('model_variant must be a str')
         inference_id = data['inference_uuid']
         return Inference(id=inference_id,
                          context=context,
@@ -49,4 +59,6 @@ class Inference:
                          images_folder=create_image_folder(project_folder),
                          inference_folder=create_inference_folder(project_folder, inference_id),
                          model_uuid=data['model_uuid'],
-                         conf_threshold=conf_threshold)
+                         conf_threshold=conf_threshold,
+                         hyperparameters=hyperparameters,
+                         model_variant=model_variant)
