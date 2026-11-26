@@ -12,7 +12,7 @@ from ..enums import TrainerState
 from ..node import Node
 from .exceptions import HyperparameterMismatchError, TrainingRefusedError
 from .hyperparameters import check_declaration
-from .io_helpers import LastTrainingIO
+from .io_helpers import LastInferenceIO, LastTrainingIO
 from .rest import backdoor_controls
 from .trainer_logic_generic import TrainerLogicGeneric
 
@@ -28,6 +28,8 @@ class TrainerNode(Node):
         self.trainer_logic = trainer_logic
         self.last_training_io = LastTrainingIO(self.uuid)
         self.trainer_logic._last_training_io = self.last_training_io
+        self.last_inference_io = LastInferenceIO(self.uuid)
+        self.trainer_logic._last_inference_io = self.last_inference_io
 
         self._first_idle_time: float | None = None
         if os.environ.get('TRAINER_IDLE_TIMEOUT_SEC', 0.0):
@@ -80,6 +82,28 @@ class TrainerNode(Node):
                 # NOTE: not a refusal, which the loop answers by offering the same job again
                 self.log.warning('rejected begin_training: %s', e)
                 return SocketResponse.for_failure(str(e))
+            return True
+
+        @sio_client.event
+        async def begin_inference(organization: str, project: str, details: Dict):
+            self.log.info('received begin_inference from server')
+            try:
+                await self.trainer_logic.begin_inference(organization, project, details)
+            except TrainingRefusedError as e:
+                self.log.warning('refused begin_inference: %s', e)
+                return SocketResponse(success=False, error_msg=str(e), payload='refused')
+            except ValueError as e:
+                self.log.warning('rejected begin_inference: %s', e)
+                return SocketResponse.for_failure(str(e))
+            return True
+
+        @sio_client.event
+        async def abort_inference():
+            self.log.info('abort_inference received. Current state : %s', self.trainer_logic.state)
+            try:
+                await self.trainer_logic.abort_inference()
+            except Exception:
+                self.log.exception('error in abort_inference. Exception:')
             return True
 
         @sio_client.event

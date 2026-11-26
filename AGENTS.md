@@ -33,7 +33,7 @@ A `DataExchanger` sits on top of the communicator to move images and model zips
 
 - **Trainer** — `TrainerLogicGeneric._training_loop` is a state machine over `TrainerState`
   (`enums/trainer.py`): download data → download base model → train → sync confusion matrix →
-  upload model and its training results (`trainer/training_results.py`) → detect → upload detections → cleanup. `_perform_state` wraps each step: an
+  upload model and its training results (`trainer/training_results.py`) → cleanup. `_perform_state` wraps each step: an
   ordinary exception records the error and rewinds to the previous state (retried after a growing
   wait), a `CriticalError` jumps to `ReadyForCleanup`. Every transition is persisted through
   `LastTrainingIO`, so `try_continue_run_if_incomplete` resumes an interrupted training after a
@@ -48,7 +48,7 @@ A `DataExchanger` sits on top of the communicator to move images and model zips
   stops a running training by ending its training process, so the remaining states upload the
   model; a training process that fails after a stop is not retried but winds down with the model
   it has. Before that process has started, and in a trainer without one, a stop aborts. A
-  concrete trainer implements `_train`, `_do_detections`, `_get_new_best_training_state`,
+  concrete trainer implements `_train`, `_detect`, `_get_new_best_training_state`,
   `_on_metrics_published`, `_get_latest_model_files` and `_clear_training_data`; `TrainerLogic` adds an `Executor` for
   trainers that shell out to a training process. `trainer/training_slot.py` is the right to use
   the GPU when several trainers share one (`TRAINING_SLOT_LOCK`, an `flock` on a mounted file):
@@ -58,6 +58,16 @@ A `DataExchanger` sits on top of the communicator to move images and model zips
   nobody is there to hear a refusal; it reports `waiting_for_slot`, never `blocked`: the loop ends a
   training on `blocked` just as on `idle`, because a waiting sibling usually grabs the freed slot
   before the finished trainer's next status report. Without the variable the slot is always free.
+  A training never detects. Detecting is a job of its own, an **inference** (`data_classes/inference.py`):
+  the loop starts it with `begin_inference` (`inference_uuid`, `model_uuid`, optional `conf_threshold`
+  that replaces the model's) and ends it with `abort_inference`. A node runs either one training or one
+  inference, each refuses the other, and an inference takes the training slot too. `_inference_loop`
+  goes `initialized` → `detecting` → `detected` → `detection_uploading` → `ready_for_cleanup` through the
+  same `_perform_state`; `_do_detections` asks the loop which images to detect
+  (`GET .../inferences/{uuid}/image_ids`), so the node never decides that itself, saves the detections in
+  numbered files (`InferenceIO`) and uploads them only after all are detected. `LastInferenceIO` keeps the
+  inference on disk, so a restart resumes it; an abort deletes it and its folder, and detections already
+  uploaded stay in the loop. The status names the running inference in `inference_id`.
 - **Detector** — Detectors are rolled out on user machines and thus kept very simple -> `needs_login=False, needs_sio=False`. In the loop have few non-destructive capabilities and sio has shown to cause traffic spikes when trying to reconnect on bad connections.
   It *hosts* a socket.io server for its own clients and polls
   `/{org}/projects/{project}/deployment/target` over REST in `on_repeat` instead. `_DetectorState`

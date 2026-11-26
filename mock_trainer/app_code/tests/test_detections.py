@@ -1,12 +1,13 @@
-from dataclasses import asdict
 from glob import glob
+from unittest.mock import AsyncMock
 
 # pylint: disable=protected-access,redefined-outer-name,unused-argument
 import pytest
-from fastapi.encoders import jsonable_encoder
-from learning_loop_node.data_classes import Category, Context
+from learning_loop_node.data_classes import Context, Inference
 from learning_loop_node.globals import GLOBALS
+from learning_loop_node.helpers.misc import create_project_folder
 from learning_loop_node.tests import test_helper
+from learning_loop_node.trainer.io_helpers import InferenceIO
 from learning_loop_node.trainer.trainer_node import TrainerNode
 
 from ..mock_trainer_logic import MockTrainerLogic
@@ -24,23 +25,19 @@ async def test_all():
     trainer = MockTrainerLogic(model_format='mocked')
     node = TrainerNode(name='test', trainer_logic=trainer)
     context = Context(organization='zauberzeug', project=PROJECT)
-    details = {'categories': [jsonable_encoder(asdict(Category(id='some_id', name='some_category_name')))],
-               'id': '798bfbf1-8948-2ea9-32fb-3571b6748bca',  # version 1.2 of demo project
-               'training_number': 0,
-               'model_variant': '',
-               'hyperparameters': {
-                   'resolution': 832,
-                   'fliplr': 0.5,
-                   'flipud': 0.5}
-               }
-    # await asyncio.sleep(100)
-
     trainer._node = node
-    trainer._init_new_training(context=context, training_config=details)
-    trainer.training.model_uuid_for_detecting = latest_model_id
+    # the loop lists an inference's images only for an inference it created; these are the project's images
+    node.data_exchanger.set_context(context)
+    image_ids = await node.data_exchanger.fetch_image_uuids()
+    node.data_exchanger.fetch_inference_image_uuids = AsyncMock(return_value=image_ids)
+    inference = Inference.generate_inference(create_project_folder(context), context,
+                                             {'inference_uuid': '798bfbf1-8948-2ea9-32fb-3571b6748bca',
+                                              'model_uuid': latest_model_id})
+    trainer._inference = inference
+    trainer._inference_io = InferenceIO(inference.inference_folder, node.loop_communicator, context)
 
     await trainer._do_detections()
-    detections = trainer.active_training_io.load_detections()
+    detections = trainer.inference_io.load_detections()
 
     assert_image_count(10)  # TODO This assert fails frequently on Drone
     assert len(detections) == 10  # detections run on 10 images

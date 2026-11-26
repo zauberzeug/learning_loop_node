@@ -61,6 +61,7 @@ class TrainingStatus():
     hyperparameters: list[Hyperparameter] = field(default_factory=list)
     architecture: Optional[str] = None
     context: Optional[Context] = None
+    inference_id: Optional[str] = None  # the loop's uuid of the inference the node runs, if any
 
     def short_str(self) -> str:
         prgr = f'{self.progress * 100:.0f}%' if self.progress else ''
@@ -89,10 +90,9 @@ class Training():
 
     base_model_uuid: Optional[str] = None  # model uuid to continue training (is loaded from loop)
 
-    # NOTE: these are set later after the model has been uploaded
+    # NOTE: these are set later, when the data is downloaded
     image_data: Optional[List[Dict]] = None
     skipped_image_count: Optional[int] = None
-    model_uuid_for_detecting: Optional[str] = None  # Model uuid to load from the loop after training and upload
 
     @property
     def training_folder_path(self) -> Path:

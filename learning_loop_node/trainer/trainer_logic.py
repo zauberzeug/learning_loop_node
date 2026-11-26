@@ -4,6 +4,7 @@ import logging
 import os
 import shutil
 from abc import abstractmethod
+from dataclasses import replace
 from datetime import datetime
 from typing import Coroutine, List, Optional
 
@@ -11,7 +12,7 @@ from dacite import from_dict
 
 from ..data_classes import Detections, ModelInformation, TrainingError
 from ..enums import TrainerState
-from ..helpers.misc import create_image_folder, create_project_folder, images_for_ids, is_valid_uuid4
+from ..helpers.misc import images_for_ids, is_valid_uuid4
 from .executor import Executor
 from .trainer_logic_generic import TrainerLogicGeneric
 
@@ -97,45 +98,46 @@ class TrainerLogic(TrainerLogicGeneric):
                 await asyncio.shield(self.executor.stop_and_wait())
 
     async def _do_detections(self) -> None:
-        context = self.training.context
-        model_id = self.training.model_uuid_for_detecting
-        if not model_id:
-            logging.error('model_id is not set! Cannot do detections.')
-            return
-        tmp_folder = f'/tmp/model_for_auto_detections_{model_id}_{self.model_format}'
+        """Detect the images the loop lists for the inference with its model and save the detections in batches.
 
+        The inference's confidence threshold, if it has one, replaces the model's. Without images nothing is
+        downloaded and an empty batch is saved.
+        """
+        inference = self.inference
+        self._detection_progress = 0.0
+        self.node.data_exchanger.set_context(inference.context)
+        image_ids = await self.node.data_exchanger.fetch_inference_image_uuids(inference.id)
+        if not image_ids:
+            logging.info('inference %s has no images', inference.id)
+            self.inference_io.save_detections([], 0)
+            return
+
+        tmp_folder = f'/tmp/model_for_inference_{inference.model_uuid}_{self.model_format}'
         shutil.rmtree(tmp_folder, ignore_errors=True)
         os.makedirs(tmp_folder)
-        logging.info('downloading detection model to %s', tmp_folder)
-
-        await self.node.data_exchanger.download_model(tmp_folder, context, model_id, self.model_format)
+        logging.info('downloading model %s to %s', inference.model_uuid, tmp_folder)
+        await self.node.data_exchanger.download_model(tmp_folder, inference.context, inference.model_uuid,
+                                                      self.model_format)
         with open(f'{tmp_folder}/model.json', 'r') as f:
             model_information = from_dict(data_class=ModelInformation, data=json.load(f))
+        if inference.conf_threshold is not None:
+            model_information = replace(model_information, conf_threshold=inference.conf_threshold)
+        self._detection_progress = 0.1
 
-        project_folder = create_project_folder(context)
-        image_folder = create_image_folder(project_folder)
-        self.node.data_exchanger.set_context(context)
-        image_ids = []
-        for state, p in zip(['inbox', 'annotate', 'review', 'complete'], [0.1, 0.2, 0.3, 0.4]):
-            self._detection_progress = p
-            logging.info('fetching image ids of state %s', state)
-            new_ids = await self.node.data_exchanger.fetch_image_uuids(query_params=f'state={state}')
-            image_ids += new_ids
-            logging.info('downloading %d images', len(new_ids))
-            await self.node.data_exchanger.download_images(new_ids, image_folder)
+        logging.info('downloading %d images', len(image_ids))
+        await self.node.data_exchanger.download_images(image_ids, inference.images_folder)
         self._detection_progress = 0.42
-        # await delete_corrupt_images(image_folder)
 
-        images = await asyncio.get_event_loop().run_in_executor(None, images_for_ids, image_ids, image_folder)
+        images = await asyncio.get_event_loop().run_in_executor(None, images_for_ids, image_ids, inference.images_folder)
         if not images:
-            self.active_training_io.save_detections([], 0)
+            self.inference_io.save_detections([], 0)
         num_images = len(images)
 
         for idx, i in enumerate(range(0, num_images, self.inference_batch_size)):
             self._detection_progress = 0.5 + (i/num_images)*0.5
             batch_images = images[i:i+self.inference_batch_size]
             batch_detections = await self._detect(model_information, batch_images, tmp_folder)
-            self.active_training_io.save_detections(batch_detections, idx)
+            self.inference_io.save_detections(batch_detections, idx)
 
     # ---------------------------------------- METHODS ----------------------------------------
 
