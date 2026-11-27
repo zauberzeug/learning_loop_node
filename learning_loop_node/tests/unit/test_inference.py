@@ -2,7 +2,7 @@ import json
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -55,6 +55,16 @@ async def test_an_inference_detects_the_listed_images_uploads_them_and_is_cleare
     assert not trainer.last_inference_io.exists()
     assert not os.path.exists(f'{GLOBALS.data_folder}/zauberzeug/demo/inferences/{INFERENCE_ID}')
     assert not trainer.training_slot.held
+
+
+async def test_the_trainer_may_restart_after_an_inference(trainer: DetectingTrainer):
+    trainer._may_restart = Mock()  # type: ignore[method-assign]  # exits with RESTART_AFTER_TRAINING
+
+    await trainer.begin_inference(CONTEXT.organization, CONTEXT.project,
+                                  {'inference_uuid': INFERENCE_ID, 'model_uuid': MODEL_ID})
+    await condition(lambda: not trainer.inference_active, timeout=10, interval=0.05)
+
+    trainer._may_restart.assert_called_once_with()
 
 
 async def test_the_inference_threshold_replaces_the_models(trainer: DetectingTrainer):

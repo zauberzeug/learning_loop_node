@@ -509,8 +509,9 @@ class TrainerLogicGeneric(ABC):
             elif state == TrainerState.Detected:  # -> DetectionUploading -> ReadyForCleanup
                 await self._perform_state('upload_detections', TrainerState.DetectionUploading,
                                           TrainerState.ReadyForCleanup, self.inference_io.upload_detections)
-            elif state == TrainerState.ReadyForCleanup:  # -> Idle
+            elif state == TrainerState.ReadyForCleanup:  # -> Idle (RESTART or _inference = None)
                 await self._clear_inference()
+                self._may_restart()
             else:
                 logger.warning('inference %s is in the unexpected state %s, ending it', self.inference.id, state)
                 self.inference.state = TrainerState.ReadyForCleanup
@@ -786,7 +787,8 @@ class TrainerLogicGeneric(ABC):
             logger.info('aborted inference task')
 
     def _may_restart(self) -> None:
-        """If the environment variable RESTART_AFTER_TRAINING is set, the trainer will restart after a training.
+        """If the environment variable RESTART_AFTER_TRAINING is set, the trainer will restart after a training or an
+        inference.
         """
         if self._environment_vars.restart_after_training:
             logger.info('restarting')
