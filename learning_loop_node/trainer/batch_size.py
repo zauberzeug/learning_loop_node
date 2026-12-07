@@ -1,20 +1,38 @@
 """Choosing a batch size by probing, rather than configuring one.
 
-The trainer supplies a ``fits`` predicate that runs a representative step at doubling sizes.
-Only powers of two are visited, so equal hardware yields an equal recipe. Nothing here imports a
+The trainer supplies a ``fits`` predicate that runs a representative step at doubling sizes; the
+search then bisects between the last size that fit and the first that did not, so the
+card is filled up to the batch rather than to the power of two below it. Nothing here imports a
 deep-learning framework.
 
-Adapted from PyTorch Lightning's ``BatchSizeFinder`` (power-scaling mode).
+Adapted from PyTorch Lightning's ``BatchSizeFinder`` (its ``binsearch`` mode).
 Copyright The Lightning AI team. Licensed under the Apache License, Version 2.0.
 https://github.com/Lightning-AI/pytorch-lightning
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from .exceptions import InsufficientMemoryError
 
 logger = logging.getLogger(__name__)
+
+REQUESTED_BATCH_SIZE = 'max_batch_size'
+"""The hyperparameter every node reads its `measure_batch_size` argument out of.
+
+0 or absent means the card decides. It is an input only: a trainer reports the size it settled on
+under a different key, conventionally ``batch_size``, and never writes it back here.
+"""
+
+VRAM_LIMIT_GB_FLAG = '--vram-limit-gb'
+"""The flag a trainer takes its GPU budget from; ``VRAM_LIMIT_GB`` follows from the name."""
+
+VRAM_LIMIT_GB_HELP = ('Gigabytes of GPU memory a training may use. The batch size is probed against this limit '
+                      'instead of the whole card, so a lower limit yields a smaller batch size rather than an '
+                      'out-of-memory error. Use it to share a GPU or to keep headroom against fragmentation. '
+                      "The limit is relative to the card's total memory, not to what is currently free. "
+                      '0 (default) means no limit.')
 
 MAX_BATCH_SIZE = 1024
 """Where a search stops when its caller sets no bound of its own."""
@@ -26,21 +44,35 @@ MIN_TRAIN_STEPS_PER_EPOCH = 8
 """Fewest optimizer steps an epoch must have; :func:`dataset_limit` is derived from it."""
 
 
-def find_batch_size(fits: Callable[[int], bool], *, limit: int) -> int:
-    """Return the largest power-of-two batch size that fits, never exceeding ``limit``.
+def find_batch_size(fits: Callable[[int], bool], *, limit: int, minimum: int = 1) -> int:
+    """Return the largest batch size that fits, never exceeding ``limit``.
+
+    Doubles until a size does not fit, then bisects between it and the last that did.
 
     :param fits: Runs a representative probe; ``False`` on out-of-memory.
-    :raises InsufficientMemoryError: If not even a batch size of 1 fits.
+    :param limit: Upper bound; the doubling stops at ``limit`` itself, whether or not it is a power of two.
+    :param minimum: Smallest size to try, as named; the doubling continues from the next power of
+        two above it. Raise it above one for a step that cannot run on a single sample at all:
+        BatchNorm over a 1x1 feature map, a validation pass that halves the batch.
+    :raises InsufficientMemoryError: If not even ``minimum`` fits.
     """
-    limit = smaller_pot(limit)
-    if not fits(1):
-        raise InsufficientMemoryError('batch size 1 does not fit in memory')
+    minimum = max(1, minimum)
+    bound = max(limit, minimum)
 
-    size = 1
-    while size < limit and fits(size * 2):
-        size *= 2
+    if not fits(minimum):
+        raise InsufficientMemoryError(f'batch size {minimum} does not fit in memory')
 
-    return size
+    return _binsearch(fits, minimum, bound)
+
+
+def requested_batch_size(hyperparameters: Mapping[str, Any]) -> int:
+    """The bound a training asked for, read out of the hyperparameters the loop sent.
+
+    An unfilled field arrives as absent, ``None`` or ``''``, and all three mean no bound.
+
+    :raises ValueError: If the value is there but is not a number.
+    """
+    return int(hyperparameters.get(REQUESTED_BATCH_SIZE, 0) or 0)
 
 
 def dataset_limit(sample_count: int) -> int:
@@ -50,9 +82,9 @@ def dataset_limit(sample_count: int) -> int:
     return max(1, sample_count // MIN_TRAIN_STEPS_PER_EPOCH)
 
 
-def no_gpu_batch_size(limit: int, probe: str) -> int:
-    """The batch size to fall back on when there is no GPU to probe."""
-    batch_size = min(smaller_pot(limit), NO_GPU_BATCH_SIZE)
+def no_gpu_batch_size(limit: int, probe: str, minimum: int = 1) -> int:
+    """The batch size to fall back on when there is no GPU to probe; never below ``minimum``."""
+    batch_size = max(min(smaller_pot(limit), NO_GPU_BATCH_SIZE), minimum)
     logger.warning('%s: CUDA is unavailable; using batch size %d without probing', probe, batch_size)
     return batch_size
 
@@ -79,3 +111,21 @@ def is_out_of_memory(exception: BaseException) -> bool:
         return True
     message = str(exception).lower()
     return any(text in message for text in ('out of memory', 'alloc_failed', 'cuda error: unknown error'))
+
+
+def _binsearch(fits: Callable[[int], bool], low: int, bound: int) -> int:
+    """Lightning's ``_run_binsearch_scaling`` from a size that fit, its ``max_val`` being ``bound``."""
+    high = None
+    while True:
+        if high is None:
+            if low >= bound:
+                return low
+            size = min(smaller_pot(low) * 2, bound)
+        else:
+            if high - low <= 1:
+                return low
+            size = (high + low) // 2
+        if fits(size):
+            low = size
+        else:
+            high = size
