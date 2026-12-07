@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from ...trainer import subprocess as iterator_module
-from ...trainer.exceptions import UnexpectedWorkerExitError
+from ...trainer.exceptions import CriticalError, WorkerExitedError, WorkerKilledError
 from ...trainer.subprocess import iterator_cpu_bound
 
 
@@ -64,15 +64,22 @@ async def test_leaving_early_does_not_leave_the_process_running():
     # reaching here without hanging is the test
 
 
-@pytest.mark.parametrize(('mode', 'exit_code'), [
-    ('system_exit', 1),
-    ('system_exit_zero', 0),
-    ('native_exit', 7),
-    ('kill', -signal.SIGKILL),
+@pytest.mark.parametrize(('mode', 'message'), [
+    ('system_exit', r'_exit_without_completion called sys\.exit\(1\)'),
+    ('system_exit_zero', r'_exit_without_completion called sys\.exit\(0\)'),
+    ('system_exit_reason', r"_exit_without_completion called sys\.exit\('loss is nan'\)"),
+    ('native_exit', r'_exit_without_completion exited with code 7'),
 ])
-async def test_iterator_rejects_exit_without_completion(mode: str, exit_code: int) -> None:
-    with pytest.raises(UnexpectedWorkerExitError, match=rf'exited with code {exit_code} .*IteratorDone'):
+async def test_a_worker_ending_itself_is_a_critical_error(mode: str, message: str) -> None:
+    with pytest.raises(WorkerExitedError, match=message) as error:
         await asyncio.wait_for(_collect_worker(_exit_without_completion, mode), timeout=10)
+    assert isinstance(error.value, CriticalError)
+
+
+async def test_a_killed_worker_is_an_error_that_may_be_retried() -> None:
+    with pytest.raises(WorkerKilledError, match='_exit_without_completion was killed by SIGKILL') as error:
+        await asyncio.wait_for(_collect_worker(_exit_without_completion, 'kill'), timeout=10)
+    assert not isinstance(error.value, CriticalError)
 
 
 @pytest.mark.parametrize('error', [SystemExit(1), ValueError('worker failed')])
@@ -84,7 +91,7 @@ async def test_iterator_reports_failure_after_progress(error: BaseException) -> 
             async for item in results:
                 seen.append(item)
 
-    expected_error = UnexpectedWorkerExitError if isinstance(error, SystemExit) else ValueError
+    expected_error = WorkerExitedError if isinstance(error, SystemExit) else ValueError
     with pytest.raises(expected_error):
         await asyncio.wait_for(consume(), timeout=10)
     assert seen == [0]
@@ -129,6 +136,8 @@ def _exit_without_completion(mode: str) -> Iterator[int]:
         sys.exit(1)
     if mode == 'system_exit_zero':
         sys.exit(0)
+    if mode == 'system_exit_reason':
+        sys.exit('loss is nan')
     if mode == 'native_exit':
         os._exit(7)
     if mode == 'kill':
