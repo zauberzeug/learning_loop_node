@@ -48,7 +48,7 @@ A `DataExchanger` sits on top of the communicator to move images and model zips
   stops a running training by ending its training process, so the remaining states upload the
   model; a training process that fails after a stop is not retried but winds down with the model
   it has. Before that process has started, and in a trainer without one, a stop aborts. A
-  concrete trainer implements `_train`, `_detect`, `_get_new_best_training_state`,
+  concrete `TrainerLogic` implements `_train`, `_detect`, `_get_new_best_training_state`,
   `_on_metrics_published`, `_get_latest_model_files` and `_clear_training_data`; `TrainerLogic` adds an `Executor` for
   trainers that shell out to a training process. `trainer/training_slot.py` is the right to use
   the GPU when several trainers share one (`TRAINING_SLOT_LOCK`, an `flock` on a mounted file):
@@ -60,12 +60,16 @@ A `DataExchanger` sits on top of the communicator to move images and model zips
   before the finished trainer's next status report. Without the variable the slot is always free.
   A training never detects. Detecting is a job of its own, an **inference** (`data_classes/inference.py`):
   the loop starts it with `begin_inference` (`inference_uuid`, `model_uuid`, optional `conf_threshold`
-  that replaces the model's) and ends it with `abort_inference`. A node runs either one training or one
+  that replaces the model's, and the `hyperparameters` and `model_variant` of the model's training, which
+  `self.hyperparameters` returns while the inference runs) and ends it with `abort_inference`. A node runs either one training or one
   inference, each refuses the other, and an inference takes the training slot too. `_inference_loop`
   goes `initialized` → `detecting` → `detected` → `detection_uploading` → `ready_for_cleanup` through the
   same `_perform_state`; `_do_detections` asks the loop which images to detect
   (`GET .../inferences/{uuid}/image_ids`), so the node never decides that itself, saves the detections in
-  numbered files (`InferenceIO`) and uploads them only after all are detected. `LastInferenceIO` keeps the
+  numbered files (`InferenceIO`) and uploads them only after all are detected. `TrainerLogic._do_detections`
+  downloads the model into the inference folder and calls the node's `_detect` per batch; a
+  `TrainerLogicGeneric` subclass without an `Executor` implements `_do_detections` itself. A cancelled
+  `Executor.wait` terminates its process, so an aborted job leaves nothing running on the GPU. `LastInferenceIO` keeps the
   inference on disk, so a restart resumes it; an abort deletes it and its folder, and detections already
   uploaded stay in the loop. The status names the running inference in `inference_id`.
 - **Detector** — Detectors are rolled out on user machines and thus kept very simple -> `needs_login=False, needs_sio=False`. In the loop have few non-destructive capabilities and sio has shown to cause traffic spikes when trying to reconnect on bad connections.

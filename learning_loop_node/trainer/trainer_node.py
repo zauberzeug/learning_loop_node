@@ -2,7 +2,7 @@ import os
 import sys
 import time
 from dataclasses import asdict
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from fastapi.encoders import jsonable_encoder
 from socketio import AsyncClient, exceptions
@@ -85,7 +85,7 @@ class TrainerNode(Node):
             return True
 
         @sio_client.event
-        async def begin_inference(organization: str, project: str, details: Dict):
+        async def begin_inference(organization: str, project: str, details: dict[str, Any]):
             self.log.info('received begin_inference from server')
             try:
                 await self.trainer_logic.begin_inference(organization, project, details)

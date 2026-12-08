@@ -75,7 +75,6 @@ class TrainerLogicGeneric(ABC):
         self.inference_task: asyncio.Task | None = None
         self._last_inference_io: LastInferenceIO | None = None
         self._inference: Inference | None = None
-        self._inference_io: InferenceIO | None = None
 
         self._environment_vars = EnvironmentVars()
         self.training_slot = training_slot or training_slot_from_env()
@@ -114,8 +113,7 @@ class TrainerLogicGeneric(ABC):
 
     @property
     def inference_io(self) -> InferenceIO:
-        assert self._inference_io is not None, 'no inference is active'
-        return self._inference_io
+        return InferenceIO(self.inference.inference_folder, self.node.loop_communicator, self.inference.context)
 
     @property
     def hyperparameters(self) -> Dict[str, Any]:
@@ -141,7 +139,7 @@ class TrainerLogicGeneric(ABC):
 
     @property
     def inference_active(self) -> bool:
-        return self._inference is not None and self._inference_io is not None
+        return self._inference is not None
 
     @property
     def state(self) -> str:
@@ -276,8 +274,6 @@ class TrainerLogicGeneric(ABC):
             return True
         if self.last_inference_io.exists():
             self._inference = self.last_inference_io.load()
-            self._inference_io = InferenceIO(self._inference.inference_folder, self.node.loop_communicator,
-                                             self._inference.context)
             logger.info('found incomplete inference %s, continuing now.', self._inference.id)
             self._begin_inference_task()
             return True
@@ -322,7 +318,7 @@ class TrainerLogicGeneric(ABC):
             raise
         self._begin_training_task()
 
-    async def begin_inference(self, organization: str, project: str, inference_config: Dict) -> None:
+    async def begin_inference(self, organization: str, project: str, inference_config: dict[str, Any]) -> None:
         """Called on `begin_inference` event from the Learning Loop: detect the images the loop lists for the inference
         with the model `model_uuid`, at `conf_threshold` if one is given, and upload the detections.
         `hyperparameters` and `model_variant` are those of the model's training; while the inference runs,
@@ -336,32 +332,36 @@ class TrainerLogicGeneric(ABC):
         """
         self._refuse_if_busy()
         context = Context(organization=organization, project=project)
-        self.training_slot.claim(self._inference_slot_claim(context, inference_config.get('inference_uuid')))
+        self.training_slot.claim(self._inference_slot_claim(context, str(inference_config.get('inference_uuid'))))
         try:
             inference = Inference.generate_inference(create_project_folder(context), context, inference_config)
+            inference.hyperparameters = self._resolved_for_inference(inference.hyperparameters,
+                                                                     inference.model_variant)
+            self.last_inference_io.save(inference)
         except Exception:
             self.training_slot.release()
             raise
-        inference.hyperparameters = self._resolved_for_inference(inference.hyperparameters, inference.model_variant)
         self._inference = inference
-        self._inference_io = InferenceIO(inference.inference_folder, self.node.loop_communicator, context)
-        self.last_inference_io.save(inference)
         logger.info('new inference initialized: %s', inference)
         self._begin_inference_task()
 
     def _resolved_for_inference(self, received: dict[str, Any], variant: str | None) -> dict[str, Any]:
         """The hyperparameters of the model's training, with the declared defaults for the ones it did not report.
 
-        A value that no longer fits its declaration is kept: the model was trained with it.
+        A value that no longer fits its declaration is kept as it is: the model was trained with it.
         """
-        if not self.provided_hyperparameters:
-            return dict(received)
         declared = for_variant(self.provided_hyperparameters, variant) if variant else self.provided_hyperparameters
         try:
             return resolve(declared, received)
         except CriticalError as e:
-            logger.warning('the hyperparameters of the model do not fit the declared ones, keeping them: %s', e)
-            return {**resolve(declared, {}), **received}
+            logger.warning('the hyperparameters of the model do not fit the declared ones, keeping the misfits: %s', e)
+        resolved = resolve(declared, {})
+        for key, value in received.items():
+            try:
+                resolved[key] = resolve(declared, {key: value})[key]
+            except CriticalError:
+                resolved[key] = value
+        return resolved
 
     def _refuse_if_busy(self) -> None:
         """:raise TrainingRefusedError: if a training or an inference is active."""
@@ -459,10 +459,9 @@ class TrainerLogicGeneric(ABC):
             logger.exception('(Ignored) exception in trainer_logic._run_inference:')
         finally:
             self._inference = None
-            self._inference_io = None
             self.training_slot.release()
 
-    def _inference_slot_claim(self, context: Context, inference_id: Any) -> str:
+    def _inference_slot_claim(self, context: Context, inference_id: str) -> str:
         return f'node {self.node.uuid}, inference {inference_id} of {context.organization}/{context.project}'
 
     # ---------------------------------------- TRAINING STATES ----------------------------------------
@@ -502,7 +501,7 @@ class TrainerLogicGeneric(ABC):
 
         while self._inference is not None:
             state = self.inference.state
-            await asyncio.sleep(0.6)  # Note: Required for pytests!
+            await asyncio.sleep(0.6)  # gives an abort or a status report a moment between the states
 
             if state == TrainerState.Initialized:  # -> Detecting -> Detected
                 await self._perform_state('detecting', TrainerState.Detecting, TrainerState.Detected, self._do_detections)
@@ -519,7 +518,7 @@ class TrainerLogicGeneric(ABC):
     async def _perform_state(self, error_key: str, state_during: TrainerState, state_after: TrainerState, action: Callable[[], Coroutine], reset_early=False):
         '''
         Perform a state of the training or the inference and handle errors.
-        - If the training is aborted, the CancelledError moves it to ReadyForCleanup; on shutdown it is re-raised.
+        - If the job is aborted, the CancelledError moves it to ReadyForCleanup; on shutdown it is re-raised.
         - States can raise a CriticalError indicating that there is no point in retrying the state.
         - If any other error occurs, the error is stored in the errors object and the state is reset to the previous state.
           The state is retried after a wait until the training is aborted.
@@ -734,12 +733,14 @@ class TrainerLogicGeneric(ABC):
         self._training = None
 
     async def _clear_inference(self) -> None:
-        """Deletes the inference's folder and its file after it has finished or was aborted; the images stay."""
-        shutil.rmtree(self.inference.inference_folder, ignore_errors=True)
+        """Deletes the inference's file and folder after it has finished or was aborted; the images stay.
+
+        The file goes first, so a crash in between cannot resume an inference without its folder.
+        """
         self.last_inference_io.delete()
+        shutil.rmtree(self.inference.inference_folder, ignore_errors=True)
         await self.node.send_status()  # the last report with the inference, and its errors if it failed
         self._inference = None
-        self._inference_io = None
 
     # ---------------------------------------- OTHER METHODS ----------------------------------------
 
@@ -785,6 +786,7 @@ class TrainerLogicGeneric(ABC):
             except asyncio.CancelledError:
                 pass
             logger.info('aborted inference task')
+            self._may_restart()
 
     def _may_restart(self) -> None:
         """If the environment variable RESTART_AFTER_TRAINING is set, the trainer will restart after a training or an

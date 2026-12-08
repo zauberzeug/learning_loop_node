@@ -60,13 +60,20 @@ class Executor:
         self._process = None
 
     async def wait(self) -> Optional[int]:
-        """Wait for the process to finish. Returns the return code of the process or None if no process is running."""
+        """Wait for the process to finish. Returns the return code of the process or None if no process is running.
+
+        A cancelled wait terminates the process, so an aborted job does not leave it running on the GPU.
+        """
 
         if not self._process:
             logging.info('No process to wait for')
             return None
 
-        return_code = await self._process.wait()
+        try:
+            return_code = await self._process.wait()
+        except asyncio.CancelledError:
+            self.terminate()
+            raise
 
         self.close_log()
         self._process = None

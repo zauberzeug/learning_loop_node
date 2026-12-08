@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import os
-import shutil
 from abc import abstractmethod
 from dataclasses import replace
 from datetime import datetime
@@ -15,6 +14,9 @@ from ..enums import TrainerState
 from ..helpers.misc import images_for_ids, is_valid_uuid4
 from .executor import Executor
 from .trainer_logic_generic import TrainerLogicGeneric
+
+
+logger = logging.getLogger(__name__)
 
 
 class TrainerLogic(TrainerLogicGeneric):
@@ -101,34 +103,34 @@ class TrainerLogic(TrainerLogicGeneric):
         """Detect the images the loop lists for the inference with its model and save the detections in batches.
 
         The inference's confidence threshold, if it has one, replaces the model's. Without images nothing is
-        downloaded and an empty batch is saved.
+        downloaded and an empty batch is saved. The model goes into the inference folder, which the clean-up removes.
         """
         inference = self.inference
         self._detection_progress = 0.0
         self.node.data_exchanger.set_context(inference.context)
         image_ids = await self.node.data_exchanger.fetch_inference_image_uuids(inference.id)
         if not image_ids:
-            logging.info('inference %s has no images', inference.id)
+            logger.info('inference %s has no images', inference.id)
             self.inference_io.save_detections([], 0)
             return
 
-        tmp_folder = f'/tmp/model_for_inference_{inference.model_uuid}_{self.model_format}'
-        shutil.rmtree(tmp_folder, ignore_errors=True)
-        os.makedirs(tmp_folder)
-        logging.info('downloading model %s to %s', inference.model_uuid, tmp_folder)
-        await self.node.data_exchanger.download_model(tmp_folder, inference.context, inference.model_uuid,
+        model_folder = f'{inference.inference_folder}/model'
+        os.makedirs(model_folder, exist_ok=True)
+        logger.info('downloading model %s to %s', inference.model_uuid, model_folder)
+        await self.node.data_exchanger.download_model(model_folder, inference.context, inference.model_uuid,
                                                       self.model_format)
-        with open(f'{tmp_folder}/model.json', 'r') as f:
+        with open(f'{model_folder}/model.json', 'r') as f:
             model_information = from_dict(data_class=ModelInformation, data=json.load(f))
         if inference.conf_threshold is not None:
             model_information = replace(model_information, conf_threshold=inference.conf_threshold)
         self._detection_progress = 0.1
 
-        logging.info('downloading %d images', len(image_ids))
+        logger.info('downloading %d images', len(image_ids))
         await self.node.data_exchanger.download_images(image_ids, inference.images_folder)
         self._detection_progress = 0.42
 
-        images = await asyncio.get_event_loop().run_in_executor(None, images_for_ids, image_ids, inference.images_folder)
+        images = await asyncio.get_event_loop().run_in_executor(None, images_for_ids, set(image_ids),
+                                                                inference.images_folder)
         if not images:
             self.inference_io.save_detections([], 0)
         num_images = len(images)
@@ -136,7 +138,7 @@ class TrainerLogic(TrainerLogicGeneric):
         for idx, i in enumerate(range(0, num_images, self.inference_batch_size)):
             self._detection_progress = 0.5 + (i/num_images)*0.5
             batch_images = images[i:i+self.inference_batch_size]
-            batch_detections = await self._detect(model_information, batch_images, tmp_folder)
+            batch_detections = await self._detect(model_information, batch_images, model_folder)
             self.inference_io.save_detections(batch_detections, idx)
 
     # ---------------------------------------- METHODS ----------------------------------------

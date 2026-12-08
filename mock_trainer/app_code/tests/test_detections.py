@@ -7,7 +7,6 @@ from learning_loop_node.data_classes import Context, Inference
 from learning_loop_node.globals import GLOBALS
 from learning_loop_node.helpers.misc import create_project_folder
 from learning_loop_node.tests import test_helper
-from learning_loop_node.trainer.io_helpers import InferenceIO
 from learning_loop_node.trainer.trainer_node import TrainerNode
 
 from ..mock_trainer_logic import MockTrainerLogic
@@ -34,7 +33,6 @@ async def test_all():
                                              {'inference_uuid': '798bfbf1-8948-2ea9-32fb-3571b6748bca',
                                               'model_uuid': latest_model_id})
     trainer._inference = inference
-    trainer._inference_io = InferenceIO(inference.inference_folder, node.loop_communicator, context)
 
     await trainer._do_detections()
     detections = trainer.inference_io.load_detections()

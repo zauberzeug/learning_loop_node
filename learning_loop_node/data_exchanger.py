@@ -85,12 +85,17 @@ class DataExchanger():
         return response.json()['image_ids']
 
     async def fetch_inference_image_uuids(self, inference_uuid: str) -> list[str]:
-        """Fetch the uuids of the images the loop chose for the inference."""
-        logging.info('Fetching the image uuids of inference %s for %s/%s..',
-                     inference_uuid, self.context.organization, self.context.project)
+        """Fetch the uuids of the images the loop chose for the inference.
+
+        :raise CriticalError: if the loop no longer knows the inference, so retrying is pointless.
+        """
+        logger.info('Fetching the image uuids of inference %s for %s/%s..',
+                    inference_uuid, self.context.organization, self.context.project)
         response = await self.loop_communicator.get(
             f'/{self.context.organization}/projects/{self.context.project}/inferences/{inference_uuid}/image_ids')
-        assert response.status_code == 200, response
+        if response.status_code == HTTPStatus.NOT_FOUND:
+            raise CriticalError(f'the loop has no inference {inference_uuid}')
+        response.raise_for_status()
         return response.json()['image_ids']
 
     async def download_images_data(self, image_uuids: List[str], chunk_size: int = 100) -> List[Dict[str, Any]]:

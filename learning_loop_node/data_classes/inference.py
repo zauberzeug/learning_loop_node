@@ -1,4 +1,3 @@
-import sys
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -7,10 +6,8 @@ from ..enums import TrainerState
 from ..helpers.misc import create_image_folder, create_inference_folder
 from .general import Context
 
-KWONLY_SLOTS = {'kw_only': True, 'slots': True} if sys.version_info >= (3, 10) else {}
 
-
-@dataclass(**KWONLY_SLOTS)
+@dataclass(kw_only=True, slots=True)
 class Inference:
     """A run of a model over the images the loop chose, done by a trainer node between its trainings.
 
@@ -34,8 +31,11 @@ class Inference:
 
     @classmethod
     def generate_inference(cls, project_folder: str, context: Context, data: dict[str, Any]) -> 'Inference':
-        """:raise ValueError: if `data` lacks the inference uuid or the model uuid, or has an invalid confidence,
-            hyperparameters or model variant."""
+        """The inference `begin_inference` describes with `data`, in its own folder of the project.
+
+        :raise ValueError: if `data` lacks the inference uuid or the model uuid, or has an invalid confidence,
+            hyperparameters or model variant.
+        """
         if not isinstance(data.get('inference_uuid'), str) or not data['inference_uuid']:
             raise ValueError('inference_uuid missing or not a str')
         if not isinstance(data.get('model_uuid'), str) or not data['model_uuid']:

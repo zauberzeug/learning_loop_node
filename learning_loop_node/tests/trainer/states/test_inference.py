@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock
 from ....data_classes import BoxDetection, Context, Detections, Inference
 from ....enums import TrainerState
 from ....helpers.misc import create_project_folder
-from ....trainer.io_helpers import InferenceIO
 from ...test_helper import TRAINER_PROJECT, condition, get_dummy_detections, project_name
 from ..testing_trainer_logic import TestingTrainerLogic
 
@@ -115,5 +114,4 @@ def _set_up_inference(trainer: TestingTrainerLogic, *, project: str = PROJECT,
                                              {'inference_uuid': INFERENCE_ID, 'model_uuid': MODEL_ID})
     inference.state = state
     trainer._inference = inference
-    trainer._inference_io = InferenceIO(inference.inference_folder, trainer.node.loop_communicator, context)
     trainer.last_inference_io.save(inference)

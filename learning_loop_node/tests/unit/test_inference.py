@@ -209,6 +209,61 @@ async def test_a_training_saved_while_detecting_ends_after_a_restart(trainer: De
     trainer.node.loop_communicator.post.assert_not_awaited()
 
 
+async def test_an_inference_runs_with_the_hyperparameters_of_its_models_training(trainer: DetectingTrainer,
+                                                                                 monkeypatch: pytest.MonkeyPatch):
+    declared = [Hyperparameter(name='detect_nms_iou_thres', type='float', default=0.45),
+                Hyperparameter(name='resolution', type='int', default=832, default_by_variant={'large': 1280})]
+    monkeypatch.setattr(DetectingTrainer, 'provided_hyperparameters', property(lambda _: declared))
+    trainer.node.data_exchanger.fetch_inference_image_uuids = AsyncMock(side_effect=OSError('loop unreachable'))
+
+    await trainer.begin_inference(CONTEXT.organization, CONTEXT.project,
+                                  {'inference_uuid': INFERENCE_ID, 'model_uuid': MODEL_ID, 'model_variant': 'large',
+                                   'hyperparameters': {'detect_nms_iou_thres': '0.6', 'epochs': 3}})
+
+    assert trainer.hyperparameters == {'detect_nms_iou_thres': 0.6, 'resolution': 1280, 'epochs': 3}
+    assert trainer.last_inference_io.load().hyperparameters == trainer.hyperparameters
+    await trainer.abort_inference()
+
+
+async def test_a_misfit_hyperparameter_of_the_model_stays_as_it_is_and_the_others_are_coerced(
+        trainer: DetectingTrainer, monkeypatch: pytest.MonkeyPatch):
+    declared = [Hyperparameter(name='flip', type='bool', default=True),
+                Hyperparameter(name='detect_nms_iou_thres', type='float', default=0.45, minimum=0, maximum=1)]
+    monkeypatch.setattr(DetectingTrainer, 'provided_hyperparameters', property(lambda _: declared))
+    trainer.node.data_exchanger.fetch_inference_image_uuids = AsyncMock(side_effect=OSError('loop unreachable'))
+
+    await trainer.begin_inference(CONTEXT.organization, CONTEXT.project,
+                                  {'inference_uuid': INFERENCE_ID, 'model_uuid': MODEL_ID,
+                                   'hyperparameters': {'flip': 'false', 'detect_nms_iou_thres': 1.5}})
+
+    assert trainer.hyperparameters == {'flip': False, 'detect_nms_iou_thres': 1.5}
+    await trainer.abort_inference()
+
+
+async def test_an_inference_whose_setup_fails_holds_nothing(trainer: DetectingTrainer,
+                                                            monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(trainer.last_inference_io, 'save', Mock(side_effect=OSError('disk full')))
+
+    with pytest.raises(OSError):
+        await trainer.begin_inference(CONTEXT.organization, CONTEXT.project,
+                                      {'inference_uuid': INFERENCE_ID, 'model_uuid': MODEL_ID})
+
+    assert not trainer.inference_active
+    assert not trainer.training_slot.held
+
+
+async def test_an_aborted_inference_may_restart_the_trainer(trainer: DetectingTrainer):
+    trainer._may_restart = Mock()  # type: ignore[method-assign]  # exits with RESTART_AFTER_TRAINING
+    trainer.node.data_exchanger.fetch_inference_image_uuids = AsyncMock(side_effect=OSError('loop unreachable'))
+    await trainer.begin_inference(CONTEXT.organization, CONTEXT.project,
+                                  {'inference_uuid': INFERENCE_ID, 'model_uuid': MODEL_ID})
+    await condition(lambda: trainer.errors.has_error_for('detecting'), timeout=5, interval=0.05)
+
+    await trainer.abort_inference()  # waiting for the retry, outside of any state
+
+    trainer._may_restart.assert_called_with()
+
+
 def _uploaded_image_ids(trainer: DetectingTrainer) -> list[str]:
     return [d['image_id'] for call in trainer.node.loop_communicator.post.await_args_list for d in call.kwargs['json']]
 
@@ -240,19 +295,3 @@ async def trainer_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> As
     yield trainer
     await trainer.abort_inference()
     await node.loop_communicator.shutdown()
-
-
-async def test_an_inference_runs_with_the_hyperparameters_of_its_models_training(trainer: DetectingTrainer,
-                                                                                 monkeypatch: pytest.MonkeyPatch):
-    declared = [Hyperparameter(name='detect_nms_iou_thres', type='float', default=0.45),
-                Hyperparameter(name='resolution', type='int', default=832, default_by_variant={'large': 1280})]
-    monkeypatch.setattr(DetectingTrainer, 'provided_hyperparameters', property(lambda _: declared))
-    trainer.node.data_exchanger.fetch_inference_image_uuids = AsyncMock(side_effect=OSError('loop unreachable'))
-
-    await trainer.begin_inference(CONTEXT.organization, CONTEXT.project,
-                                  {'inference_uuid': INFERENCE_ID, 'model_uuid': MODEL_ID, 'model_variant': 'large',
-                                   'hyperparameters': {'detect_nms_iou_thres': '0.6', 'epochs': 3}})
-
-    assert trainer.hyperparameters == {'detect_nms_iou_thres': 0.6, 'resolution': 1280, 'epochs': 3}
-    assert trainer.last_inference_io.load().hyperparameters == trainer.hyperparameters
-    await trainer.abort_inference()
