@@ -220,6 +220,12 @@ def create_training_folder(project_folder: str, trainings_id: str) -> str:
     return training_folder
 
 
+def create_inference_folder(project_folder: str, inference_id: str) -> str:
+    inference_folder = f'{project_folder}/inferences/{inference_id}'
+    os.makedirs(inference_folder, exist_ok=True)
+    return inference_folder
+
+
 ImageData = Union[np.ndarray, bytes]
 """An image as it was received: either a pixel array or a JPEG-encoded image."""
 

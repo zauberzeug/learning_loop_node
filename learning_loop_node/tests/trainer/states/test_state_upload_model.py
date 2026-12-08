@@ -33,7 +33,7 @@ async def test_successful_upload(mocker: MockerFixture, test_initialized_trainer
 
     assert trainer_has_upload_model_error(trainer) is False
     assert trainer.training.training_state == TrainerState.TrainModelUploaded
-    assert trainer.training.model_uuid_for_detecting is not None
+    assert trainer.active_training_io.load_uploaded_model_uuid() is not None
     assert trainer.node.last_training_io.load() == trainer.training
 
 
@@ -72,7 +72,7 @@ async def test_stop_during_upload_lets_it_finish(mocker: MockerFixture, test_ini
     await assert_training_state(trainer.training, TrainerState.TrainModelUploaded, timeout=5, interval=0.001)
 
     assert trainer_has_upload_model_error(trainer) is False
-    assert trainer.training.model_uuid_for_detecting == 'new_model_id'
+    assert trainer.active_training_io.load_uploaded_model_uuid() == 'new_model_id'
 
 
 async def test_bad_server_response_content(test_initialized_trainer: TestingTrainerLogic):
@@ -92,7 +92,6 @@ async def test_bad_server_response_content(test_initialized_trainer: TestingTrai
 
     assert trainer_has_upload_model_error(trainer)
     assert trainer.training.training_state == TrainerState.ReadyForCleanup
-    assert trainer.training.model_uuid_for_detecting is None
     assert trainer.node.last_training_io.load() == trainer.training
 
 

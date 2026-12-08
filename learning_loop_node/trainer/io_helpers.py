@@ -9,9 +9,12 @@ from typing import List
 from dacite import from_dict
 from fastapi.encoders import jsonable_encoder
 
-from ..data_classes import Context, Detections, Training
+from ..data_classes import Context, Detections, Inference, Training
 from ..globals import GLOBALS
 from ..loop_communication import LoopCommunicator
+
+
+logger = logging.getLogger(__name__)
 
 
 class EnvironmentVars:
@@ -44,11 +47,6 @@ class LastTrainingIO:
 
 class ActiveTrainingIO:
 
-    # @staticmethod
-    # def create_mocked_training_io() -> 'ActiveTrainingIO':
-    #     training_folder = ''
-    #     return ActiveTrainingIO(training_folder)
-
     def __init__(self, training_folder: str, loop_communicator: LoopCommunicator, context: Context) -> None:
         self.training_folder = training_folder
         self.loop_communicator = loop_communicator
@@ -56,10 +54,6 @@ class ActiveTrainingIO:
 
         self.mup_path = f'{training_folder}/model_uploading_progress.txt'
         self.muuid_path = f'{training_folder}/uploaded_model_uuid.txt'
-        # string with placeholder gor index
-        self.det_path = f'{training_folder}' + '/detections_{0}.json'
-        self.dufi_path = f'{training_folder}/detection_uploading_json_index.txt'
-        self.dup_path = f'{training_folder}/detection_uploading_progress.txt'
 
     # model upload progress
     # NOTE: progress file is deleted implicitly after training
@@ -85,10 +79,49 @@ class ActiveTrainingIO:
         with open(self.muuid_path) as f:
             return f.read()
 
+
+class LastInferenceIO:
+    """The inference a node runs, kept on disk so it is resumed after a restart."""
+
+    def __init__(self, node_uuid: str) -> None:
+        self.node_uuid = node_uuid
+
+    @property
+    def path(self) -> str:
+        return f'{GLOBALS.data_folder}/last_inference__{self.node_uuid}.json'
+
+    def save(self, inference: Inference) -> None:
+        with open(self.path, 'w') as f:
+            json.dump(asdict(inference), f)
+
+    def load(self) -> Inference:
+        with open(self.path, 'r') as f:
+            return from_dict(data_class=Inference, data=json.load(f))
+
+    def delete(self) -> None:
+        if self.exists():
+            os.remove(self.path)
+
+    def exists(self) -> bool:
+        return os.path.exists(self.path)
+
+
+class InferenceIO:
+    """The detections of an inference: saved in numbered files, then uploaded with a resumable progress."""
+
+    def __init__(self, inference_folder: str, loop_communicator: LoopCommunicator, context: Context) -> None:
+        self.inference_folder = inference_folder
+        self.loop_communicator = loop_communicator
+        self.context = context
+
+        self.det_path = f'{inference_folder}' + '/detections_{0}.json'  # placeholder for the file index
+        self.dufi_path = f'{inference_folder}/detection_uploading_json_index.txt'
+        self.dup_path = f'{inference_folder}/detection_uploading_progress.txt'
+
     # detections
 
     def _get_detection_file_names(self) -> List[Path]:
-        files = [f for f in Path(self.training_folder).iterdir()
+        files = [f for f in Path(self.inference_folder).iterdir()
                  if f.is_file() and f.name.startswith('detections_')]
         if not files:
             return []
@@ -97,7 +130,6 @@ class ActiveTrainingIO:
     def get_number_of_detection_files(self) -> int:
         return len(self._get_detection_file_names())
 
-    # TODO: saving and uploading multiple files is not tested!
     def save_detections(self, detections: List[Detections], index: int = 0) -> None:
         with open(self.det_path.format(index), 'w') as f:
             json.dump(jsonable_encoder([asdict(d) for d in detections]), f)
@@ -108,11 +140,9 @@ class ActiveTrainingIO:
             return [from_dict(data_class=Detections, data=d) for d in dict_list]
 
     def delete_detections(self) -> None:
+        """Delete the saved detections, e.g. before a node that writes them itself detects again."""
         for file in self._get_detection_file_names():
-            os.remove(Path(self.training_folder) / file)
-
-    def detections_exist(self) -> bool:
-        return bool(self._get_detection_file_names())
+            os.remove(file)
 
     # detections upload file index
 
@@ -125,10 +155,6 @@ class ActiveTrainingIO:
             return 0
         with open(self.dufi_path, 'r') as f:
             return int(f.read())
-
-    def delete_detections_upload_file_index(self) -> None:
-        if self.detections_upload_file_index_exists():
-            os.remove(self.dufi_path)
 
     def detections_upload_file_index_exists(self) -> bool:
         return os.path.exists(self.dufi_path)
@@ -145,23 +171,19 @@ class ActiveTrainingIO:
         with open(self.dup_path, 'r') as f:
             return int(f.read())
 
-    def delete_detection_upload_progress(self) -> None:
-        if self.detection_upload_progress_exist():
-            os.remove(self.dup_path)
-
     def detection_upload_progress_exist(self) -> bool:
         return os.path.exists(self.dup_path)
 
-    async def upload_detetions(self):
+    async def upload_detections(self) -> None:
         num_files = self.get_number_of_detection_files()
-        logging.info('Going to upload %s detections', num_files)
+        logger.info('Going to upload %s detections', num_files)
         if not num_files:
-            logging.error('no detection files found')
+            logger.warning('no detection files found')
             return
         current_json_file_index = self.load_detections_upload_file_index()
         for i in range(current_json_file_index, num_files):
             detections = self.load_detections(i)
-            logging.debug('uploading detections in file %s/%s', i, num_files)
+            logger.debug('uploading detections in file %s/%s', i, num_files)
             await self._upload_detections_batched(self.context, detections)
             self.save_detections_upload_file_index(i+1)
 
@@ -174,20 +196,20 @@ class ActiveTrainingIO:
             await self._upload_detections_and_save_progress(context, batch_detections, up_progress)
             skip_detections = up_progress
 
-        logging.info('uploaded %d detections', len(detections))
+        logger.info('uploaded %d detections', len(detections))
 
     async def _upload_detections_and_save_progress(self, context: Context, batch_detections: List[Detections], up_progress: int):
         if len(batch_detections) == 0:
-            logging.debug('skipping empty batch')
+            logger.debug('skipping empty batch')
             return
         detections_json = [jsonable_encoder(asdict(detections)) for detections in batch_detections]
-        logging.info('uploading %s detections', len(detections_json))
+        logger.info('uploading %s detections', len(detections_json))
         response = await self.loop_communicator.post(
             f'/{context.organization}/projects/{context.project}/detections', json=detections_json)
         if response.status_code != 200:
             msg = f'could not upload detections. HTTP {response.status_code}: {response.text}'
-            logging.error(msg)
+            logger.error(msg)
             raise Exception(msg)
 
-        logging.info('successfully uploaded detections')
+        logger.info('successfully uploaded detections')
         self.save_detection_upload_progress(up_progress)
