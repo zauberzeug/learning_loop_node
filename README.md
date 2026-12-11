@@ -11,7 +11,7 @@ This Python library helps to write Nodes that interact with the Zauberzeug Learn
 
 ## General Usage
 
-To start a node you have to implement the logic by inheriting from the corresponding base logic class. We provide samples in the 'mock' folders and recommend to follow that scheme. A complete trainer and detector example can be found [here](https://github.com/zauberzeug/yolov5_node).
+To start a node you have to implement the logic by inheriting from the corresponding base logic class. We provide samples in the 'mock' folders and recommend to follow that scheme.
 
 #### Environment variables
 

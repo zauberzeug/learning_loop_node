@@ -3,7 +3,7 @@
 `learning_loop_node` is the **public Python library** every node uses to talk to the
 [Learning Loop](https://learning-loop.ai). Four node types build on it: Trainer, Detector,
 Annotator and Converter. It is published to PyPI, so its public surface is an API that the
-Learning Loop backend and every node repository depends on — `../yolov5_node` is the public one.
+Learning Loop backend and every node repository depends on.
 
 For coding standards see [CONTRIBUTING.md](CONTRIBUTING.md). [README.md](README.md) documents the
 environment variables, the node types and how to write a node against them.
