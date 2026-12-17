@@ -30,7 +30,7 @@ TEST_PROJECTS = (GENERAL_PROJECT, MOCK_TRAINER_PROJECT_1, MOCK_TRAINER_PROJECT_2
 # the generator gives every project the models 1.1 and 1.2 with the same fixed ids; detectors deploy 1.1
 SUITE_PROJECT_CONFIGURATION = {
     'inbox': 0, 'annotate': 0, 'review': 0, 'complete': 3, 'image_style': 'beautiful',
-    'box_categories': 2, 'point_categories': 2, 'segmentation_categories': 2, 'thumbs': False, 'tags': 0,
+    'box_categories': 2, 'point_categories': 2, 'segmentation_categories': 1, 'thumbs': False, 'tags': 0,
     'trainings': 1, 'box_detections': 3, 'box_annotations': 0, 'deployment_target': True}
 
 
