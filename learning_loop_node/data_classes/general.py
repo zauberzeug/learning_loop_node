@@ -158,7 +158,6 @@ class NodeStatus():
     state: NodeState = NodeState.Online
     uptime: int = 0
     errors: Dict = field(default_factory=dict)
-    capabilities: List[str] = field(default_factory=list)
 
     def set_error(self, key: str, value: str):
         self.errors[key] = value
