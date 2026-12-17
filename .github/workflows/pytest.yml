@@ -66,12 +66,6 @@ jobs:
           LOOP_USERNAME: "admin"
           LOOP_PASSWORD: ${{ secrets.LEARNING_LOOP_ADMIN_PASSWORD }}
         run: uv run --no-sync python -m pytest mock_detector -v
-      - name: test_annotator
-        env:
-          LOOP_HOST: "preview.learning-loop.ai"
-          LOOP_USERNAME: "admin"
-          LOOP_PASSWORD: ${{ secrets.LEARNING_LOOP_ADMIN_PASSWORD }}
-        run: uv run --no-sync python -m pytest learning_loop_node/tests/annotator -v
       - name: test_trainer
         env:
           LOOP_HOST: "preview.learning-loop.ai"

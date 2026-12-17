@@ -177,11 +177,6 @@ class NodeStatus():
 
 
 @dataclass(**KWONLY_SLOTS)
-class AnnotationNodeStatus(NodeStatus):
-    capabilities: List[str] = field(default_factory=list)
-
-
-@dataclass(**KWONLY_SLOTS)
 class DetectorStatus():
     uuid: str
     name: str

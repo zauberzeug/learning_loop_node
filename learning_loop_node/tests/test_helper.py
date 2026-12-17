@@ -27,13 +27,12 @@ DELETE_TIMEOUT = 75  # outlasts the loop's own 60 s limit
 
 # the projects the suites create and delete on the loop; cleanup_test_projects sweeps exactly these
 GENERAL_PROJECT = 'pytest_nodelib_general'
-ANNOTATOR_PROJECT = 'pytest_nodelib_annotator'
 MOCK_TRAINER_PROJECT_1 = 'pytest_mock_trainer_test1'
 MOCK_TRAINER_PROJECT_2 = 'pytest_mock_trainer_test2'
 DETECTOR_PROJECT = 'pytest_nodelib_detector'
 TRAINER_PROJECT = 'pytest_nodelib_trainer'
 MOCK_DETECTOR_PROJECT = 'pytest_mock_detector'
-TEST_PROJECTS = (GENERAL_PROJECT, ANNOTATOR_PROJECT, MOCK_TRAINER_PROJECT_1, MOCK_TRAINER_PROJECT_2,
+TEST_PROJECTS = (GENERAL_PROJECT, MOCK_TRAINER_PROJECT_1, MOCK_TRAINER_PROJECT_2,
                  DETECTOR_PROJECT, TRAINER_PROJECT, MOCK_DETECTOR_PROJECT)
 
 # the generator gives every project the models 1.1 and 1.2 with the same fixed ids; detectors deploy 1.1
