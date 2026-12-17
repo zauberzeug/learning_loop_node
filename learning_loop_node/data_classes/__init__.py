@@ -3,10 +3,7 @@ from .detections import (
     ClassificationDetection,
     Detections,
     Observation,
-    Point,
     PointDetection,
-    SegmentationDetection,
-    Shape,
 )
 from .general import (
     AboutResponse,
@@ -33,10 +30,8 @@ from .training import (
 )
 
 __all__ = [
-    'AboutResponse',
-    'BoxDetection', 'ClassificationDetection', 'ImageMetadata', 'Observation', 'Point', 'PointDetection',
-    'SegmentationDetection', 'Shape', 'Detections',
-    'Category', 'Context', 'DetectorStatus', 'ErrorConfiguration',
+    'BoxDetection', 'ClassificationDetection', 'ImageMetadata', 'Observation', 'PointDetection', 'Detections',
+    'AboutResponse', 'Category', 'Context', 'DetectorStatus', 'ErrorConfiguration',
     'ModelInformation', 'NodeState', 'NodeStatus', 'ModelVersionResponse', 'ImagesMetadata', 'CaptureMetadata',
     'SocketResponse',
     'Errors', 'Hyperparameter', 'PretrainedModel', 'Training',

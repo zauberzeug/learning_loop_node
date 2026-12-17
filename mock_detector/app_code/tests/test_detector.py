@@ -37,6 +37,5 @@ async def test_sio_detect(sio):
     response = await sio.call('detect', {'image': {'bytes': image.tobytes(), 'shape': image.shape, 'dtype': str(image.dtype)}})
     assert response['box_detections'] == []
     assert response['point_detections'] == []
-    assert response['segmentation_detections'] == []
     assert response['tags'] == []
     assert 'created' in response

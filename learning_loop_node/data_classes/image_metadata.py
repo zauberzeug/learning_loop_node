@@ -5,12 +5,7 @@ from datetime import datetime
 from typing import List, Optional
 
 from .annotations import BoxAnnotation, ClassificationAnnotation, PointAnnotation
-from .detections import (
-    BoxDetection,
-    ClassificationDetection,
-    PointDetection,
-    SegmentationDetection,
-)
+from .detections import BoxDetection, ClassificationDetection, PointDetection
 
 # pylint: disable=too-many-instance-attributes
 
@@ -27,8 +22,6 @@ class ImageMetadata():
         'description': 'List of box detections'})
     point_detections: List[PointDetection] = field(default_factory=list, metadata={
         'description': 'List of point detections'})
-    segmentation_detections: List[SegmentationDetection] = field(default_factory=list, metadata={
-        'description': 'List of segmentation detections'})
     classification_detections: List[ClassificationDetection] = field(default_factory=list, metadata={
         'description': 'List of classification detections'})
 
@@ -50,7 +43,7 @@ class ImageMetadata():
         'description': 'State the image should enter the loop in (e.g. "trash"); None uses the loop default'})
 
     def __len__(self):
-        return len(self.box_detections) + len(self.point_detections) + len(self.segmentation_detections) + len(self.classification_detections)
+        return len(self.box_detections) + len(self.point_detections) + len(self.classification_detections)
 
 
 @dataclass(**KWONLY_SLOTS)

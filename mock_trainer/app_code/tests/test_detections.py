@@ -47,7 +47,6 @@ async def test_all():
     for img in detections:
         assert len(img.box_detections) == 1
         assert len(img.point_detections) == 1
-        assert len(img.segmentation_detections) == 1
 
 
 def assert_image_count(value: int):
