@@ -26,7 +26,6 @@ from ..data_classes import (
     ImagesMetadata,
     ModelInformation,
     ModelVersionResponse,
-    Shape,
 )
 from ..data_exchanger import DataExchanger, DownloadError
 from ..enums import OperationMode, VersionMode
@@ -684,10 +683,8 @@ class DetectorNode(Node):
         detections.source = capture.source
         detections.created = capture.creation_date
 
-        fix_shape_detections(detections)
-        n_bo, n_cl = len(detections.box_detections), len(detections.classification_detections)
-        n_po, n_se = len(detections.point_detections), len(detections.segmentation_detections)
-        self.log.debug('Detected: %d boxes, %d points, %d segs, %d classes', n_bo, n_po, n_se, n_cl)
+        self.log.debug('Detected: %d boxes, %d points, %d classes', len(detections.box_detections),
+                       len(detections.point_detections), len(detections.classification_detections))
 
         if autoupload == 'filtered':
             background_tasks.create(
@@ -738,7 +735,6 @@ class DetectorNode(Node):
 
         for detection in (*image_metadata.box_detections,
                           *image_metadata.point_detections,
-                          *image_metadata.segmentation_detections,
                           *image_metadata.classification_detections):
             detection.category_id = category_id_by_name(detection.category_name)
 
@@ -817,12 +813,3 @@ def step_into(new_dir):
         yield
     finally:
         os.chdir(previous_dir)
-
-
-def fix_shape_detections(metadata: ImageMetadata):
-    # TODO This is a quick fix.. check how loop upload detections deals with this
-    for seg_detection in metadata.segmentation_detections:
-        if isinstance(seg_detection.shape, Shape):
-            points = ','.join([str(value) for p in seg_detection.shape.points for _,
-                               value in asdict(p).items()])
-            seg_detection.shape = points

@@ -1,8 +1,8 @@
 # AI Agent Guidelines for the Learning Loop Node Library
 
 `learning_loop_node` is the **public Python library** every node uses to talk to the
-[Learning Loop](https://learning-loop.ai). Four node types build on it: Trainer, Detector,
-Annotator and Converter. It is published to PyPI, so its public surface is an API that the
+[Learning Loop](https://learning-loop.ai). Three node types build on it: Trainer, Detector and
+Converter. It is published to PyPI, so its public surface is an API that the
 Learning Loop backend and every node repository depends on.
 
 For coding standards see [CONTRIBUTING.md](CONTRIBUTING.md). [README.md](README.md) documents the
@@ -11,13 +11,12 @@ environment variables, the node types and how to write a node against them.
 ## Layout
 
 - `learning_loop_node/` — the library itself: `node.py` and `rest.py` for the shared node
-  machinery, `trainer/`, `detector/`, `annotation/` for the per-type base logic, `data_classes/`
+  machinery, `trainer/` and `detector/` for the per-type base logic, `data_classes/`
   and `enums/` for the wire types, `loop_communication.py` and `data_exchanger.py` for the
   loop-facing HTTP and socket.io traffic.
-- `learning_loop_node/tests/` — `annotator`, `detector`, `trainer` and `general` suites.
-- `mock_trainer/`, `mock_detector/`, `mock_annotator/` — reference implementations with their own
+- `learning_loop_node/tests/` — `unit`, `detector`, `trainer` and `general` suites.
+- `mock_trainer/`, `mock_detector/` — reference implementations with their own
   tests. They are what `loop`'s CI runs against, so they are also the best template for a new node.
-- `demo_segmentation_tool/` — a worked annotator example.
 
 ## Architecture
 
@@ -67,8 +66,6 @@ A `DataExchanger` sits on top of the communicator to move images and model zips
   `OperationMode` gates whether updates may happen at all. Detections flow through
   `RelevanceFilter`, which writes selected images to the `Outbox` on disk; a separate upload process
   drains it.
-- **Annotator** — thin: it forwards the loop frontend's `handle_user_input` events into
-  `AnnotatorLogic` and keeps a per-frontend history.
 
 `trainer/subprocess.py`, `trainer/batch_size.py` and `trainer/metrics.py` hold the parts of a
 trainer that are not framework-specific. `iterator_cpu_bound` runs a training generator in a

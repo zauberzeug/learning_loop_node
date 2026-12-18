@@ -1,22 +1,12 @@
-from .annotation_data import (
-    AnnotationData,
-    SegmentationAnnotation,
-    ToolOutput,
-    UserInput,
-)
 from .detections import (
     BoxDetection,
     ClassificationDetection,
     Detections,
     Observation,
-    Point,
     PointDetection,
-    SegmentationDetection,
-    Shape,
 )
 from .general import (
     AboutResponse,
-    AnnotationNodeStatus,
     Category,
     Context,
     DetectorStatus,
@@ -40,10 +30,8 @@ from .training import (
 )
 
 __all__ = [
-    'AboutResponse', 'AnnotationData', 'SegmentationAnnotation', 'ToolOutput', 'UserInput',
-    'BoxDetection', 'ClassificationDetection', 'ImageMetadata', 'Observation', 'Point', 'PointDetection',
-    'SegmentationDetection', 'Shape', 'Detections',
-    'AnnotationNodeStatus', 'Category', 'Context', 'DetectorStatus', 'ErrorConfiguration',
+    'BoxDetection', 'ClassificationDetection', 'ImageMetadata', 'Observation', 'PointDetection', 'Detections',
+    'AboutResponse', 'Category', 'Context', 'DetectorStatus', 'ErrorConfiguration',
     'ModelInformation', 'NodeState', 'NodeStatus', 'ModelVersionResponse', 'ImagesMetadata', 'CaptureMetadata',
     'SocketResponse',
     'Errors', 'Hyperparameter', 'PretrainedModel', 'Training',

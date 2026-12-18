@@ -10,15 +10,7 @@ from glob import glob
 import httpx
 import pytest
 
-from ..data_classes import (
-    BoxDetection,
-    ClassificationDetection,
-    Detections,
-    Point,
-    PointDetection,
-    SegmentationDetection,
-    Shape,
-)
+from ..data_classes import BoxDetection, ClassificationDetection, Detections, PointDetection
 from ..data_classes.image_metadata import ImageMetadata
 from ..loop_communication import LoopCommunicator
 
@@ -27,19 +19,18 @@ DELETE_TIMEOUT = 75  # outlasts the loop's own 60 s limit
 
 # the projects the suites create and delete on the loop; cleanup_test_projects sweeps exactly these
 GENERAL_PROJECT = 'pytest_nodelib_general'
-ANNOTATOR_PROJECT = 'pytest_nodelib_annotator'
 MOCK_TRAINER_PROJECT_1 = 'pytest_mock_trainer_test1'
 MOCK_TRAINER_PROJECT_2 = 'pytest_mock_trainer_test2'
 DETECTOR_PROJECT = 'pytest_nodelib_detector'
 TRAINER_PROJECT = 'pytest_nodelib_trainer'
 MOCK_DETECTOR_PROJECT = 'pytest_mock_detector'
-TEST_PROJECTS = (GENERAL_PROJECT, ANNOTATOR_PROJECT, MOCK_TRAINER_PROJECT_1, MOCK_TRAINER_PROJECT_2,
+TEST_PROJECTS = (GENERAL_PROJECT, MOCK_TRAINER_PROJECT_1, MOCK_TRAINER_PROJECT_2,
                  DETECTOR_PROJECT, TRAINER_PROJECT, MOCK_DETECTOR_PROJECT)
 
 # the generator gives every project the models 1.1 and 1.2 with the same fixed ids; detectors deploy 1.1
 SUITE_PROJECT_CONFIGURATION = {
     'inbox': 0, 'annotate': 0, 'review': 0, 'complete': 3, 'image_style': 'beautiful',
-    'box_categories': 2, 'point_categories': 2, 'segmentation_categories': 2, 'thumbs': False, 'tags': 0,
+    'box_categories': 2, 'point_categories': 2, 'segmentation_categories': 1, 'thumbs': False, 'tags': 0,
     'trainings': 1, 'box_detections': 3, 'box_annotations': 0, 'deployment_target': True}
 
 
@@ -176,11 +167,6 @@ def get_dummy_detections() -> Detections:
         point_detections=[
             PointDetection(category_name='some_category_name_2', x=10, y=12,
                            model_name='some_model', confidence=.42, category_id='some_id_2')],
-        segmentation_detections=[
-            SegmentationDetection(category_name='some_category_name_3',
-                                  shape=Shape(points=[Point(x=1, y=1)]),
-                                  model_name='some_model', confidence=.42,
-                                  category_id='some_id_3')],
         classification_detections=[
             ClassificationDetection(category_name='some_category_name_4', model_name='some_model',
                                     confidence=.42, category_id='some_id_4')])
@@ -190,5 +176,4 @@ def get_dummy_metadata() -> ImageMetadata:
     detections = get_dummy_detections()
     return ImageMetadata(box_detections=detections.box_detections,
                          point_detections=detections.point_detections,
-                         segmentation_detections=detections.segmentation_detections,
                          classification_detections=detections.classification_detections)

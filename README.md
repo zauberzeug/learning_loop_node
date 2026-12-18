@@ -1,12 +1,11 @@
 # Learning Loop Node
 
-This Python library helps to write Nodes that interact with the Zauberzeug Learning Loop. There are 4 types of Nodes:
+This Python library helps to write Nodes that interact with the Zauberzeug Learning Loop. There are 3 types of Nodes:
 
 | Type      | Purpose                                              |
 | --------- | ---------------------------------------------------- |
 | Trainer   | Runs training using the latest training data         |
 | Detector  | Loads latest models from Loop and performs inference |
-| Annotator | Used for custom annotation inside the Loop           |
 | Converter | Converts between different model formats             |
 
 ## General Usage
@@ -47,7 +46,7 @@ which would otherwise let `LOOP_HOST` fall back to its default of `learning-loop
 
 #### Debug logging
 
-Every node type (Detector, Trainer, Annotator, Converter) has a REST endpoint to switch its own log level between `INFO` and `DEBUG` at runtime. Send the plain text `on` or `off` with a PUT request:
+Every node type (Detector, Trainer, Converter) has a REST endpoint to switch its own log level between `INFO` and `DEBUG` at runtime. Send the plain text `on` or `off` with a PUT request:
 
 - Turn debug logging on: `curl -X PUT -d "on" http://localhost/debug_logging`
 - Turn debug logging off: `curl -X PUT -d "off" http://localhost/debug_logging`
@@ -254,10 +253,6 @@ not the file, and never replace the file: the lock belongs to its inode.
 ## Converter Node
 
 A Conveter Node converts models from one format into another.
-
-## Annotator Node
-
-...
 
 ### Test operability
 

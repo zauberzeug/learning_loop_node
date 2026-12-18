@@ -158,7 +158,6 @@ class NodeStatus():
     state: NodeState = NodeState.Online
     uptime: int = 0
     errors: Dict = field(default_factory=dict)
-    capabilities: List[str] = field(default_factory=list)
 
     def set_error(self, key: str, value: str):
         self.errors[key] = value
@@ -174,11 +173,6 @@ class NodeStatus():
     def reset_all_errors(self):
         for key in list(self.errors.keys()):
             self.reset_error(key)
-
-
-@dataclass(**KWONLY_SLOTS)
-class AnnotationNodeStatus(NodeStatus):
-    capabilities: List[str] = field(default_factory=list)
 
 
 @dataclass(**KWONLY_SLOTS)

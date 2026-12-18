@@ -53,7 +53,7 @@ async def setup_test_project2(glc: LoopCommunicator):
     await asyncio.sleep(1)
     project_configuration = {
         'project_name': PROJECT2, 'inbox': 0, 'annotate': 0, 'review': 0, 'complete': 3, 'image_style': 'plain',
-        'box_categories': 2, 'segmentation_categories': 2, 'point_categories': 2, 'thumbs': False, 'tags': 0,
+        'box_categories': 2, 'segmentation_categories': 1, 'point_categories': 2, 'thumbs': False, 'tags': 0,
         'trainings': 1, 'box_detections': 3, 'box_annotations': 0}
     assert (await glc.post("/zauberzeug/projects/generator", json=project_configuration)).status_code == 200
     await asyncio.sleep(1)

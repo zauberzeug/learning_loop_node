@@ -1,11 +1,10 @@
 # group Tests incoming
-from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import List
 
 from dacite import from_dict
 
-from ....data_classes import BoxDetection, ImageMetadata, Point, PointDetection, SegmentationDetection, Shape
+from ....data_classes import BoxDetection, ImageMetadata, PointDetection
 from ....detector.inbox_filter.cam_observation_history import CamObservationHistory
 
 dirt_detection = BoxDetection(category_name='dirt', x=0, y=0, width=100, height=100,
@@ -24,10 +23,6 @@ def det_from_boxes(box_detections: List[BoxDetection]) -> ImageMetadata:
 
 def det_from_points(point_detections: List[PointDetection]) -> ImageMetadata:
     return ImageMetadata(point_detections=point_detections)
-
-
-def det_from_seg(seg_detections: List[SegmentationDetection]) -> ImageMetadata:
-    return ImageMetadata(segmentation_detections=seg_detections)
 
 
 def test_group_confidence():
@@ -106,22 +101,6 @@ def test_active_group_extracts_from_json():
     assert filter_cause == ['uncertain']
 
 
-def test_segmentation_detections_are_extracted_from_json():
-    seg_detection = {"category_name": "seg",
-                     "category_id": "some_id",
-                     "shape": asdict(Shape(points=[Point(x=193, y=876), Point(x=602, y=193), Point(x=121, y=8)])),
-                     "model_name": "some_weightfile",
-                     "confidence": .3}
-
-    camera_id = '0000'
-    groups = {camera_id: CamObservationHistory()}
-
-    filter_cause = groups[camera_id].get_causes_to_upload(det_from_seg(
-        [from_dict(data_class=SegmentationDetection, data=seg_detection)]
-    ))
-    assert filter_cause == ['segmentation_detection']
-
-
 def test_ignoring_similar_points():
     group = CamObservationHistory()
     filter_cause = group.get_causes_to_upload(det_from_points(
@@ -147,16 +126,3 @@ def test_getting_low_confidence_points():
         [PointDetection(category_name='point', x=104, y=98, model_name='xyz', confidence=0.3, category_id='some_id')]))
     assert len(group.recent_observations) == 1, 'detection should already be stored'
     assert not filter_cause
-
-
-def test_getting_segmentation_detections():
-    group = CamObservationHistory()
-    filter_cause = group.get_causes_to_upload(det_from_seg([SegmentationDetection(category_name='segmentation', shape=Shape(
-        points=[Point(x=100, y=200), Point(x=300, y=400)]), model_name='xyz', confidence=0.3, category_id='some_id')], ))
-    assert filter_cause == ['segmentation_detection'], 'all segmentation detections are collected'
-    # assert len(group.recent_observations) == 1, 'detection should be stored' # NOTE: detector does NOT save history for segmentation detections
-
-    filter_cause = group.get_causes_to_upload(det_from_seg([SegmentationDetection(category_name='segmentation', shape=Shape(
-        points=[Point(x=105, y=205), Point(x=305, y=405)]), model_name='xyz', confidence=0.3, category_id='some_id')], ))
-    # assert len(group.recent_observations) == 2, 'segmentation detections are not filtered by similarity'
-    assert filter_cause == ['segmentation_detection']
