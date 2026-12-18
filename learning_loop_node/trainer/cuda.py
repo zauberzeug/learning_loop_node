@@ -30,7 +30,7 @@ from .batch_size import (
 
 logger = logging.getLogger(__name__)
 
-SAFETY_MARGIN = 0.05
+SAFETY_MARGIN = 0.1
 """Share of the budget held back while probing, against allocator fragmentation later on."""
 
 DEFAULT_STEPS_PER_TRIAL = 4
