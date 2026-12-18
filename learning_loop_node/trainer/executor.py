@@ -17,6 +17,7 @@ class Executor:
         self.path = base_path
         self.log_file_path = f'{self.path}/{log_name}'
         self.log_file: Optional[BufferedWriter] = None
+        self._process_log_start = 0
         self._process: Optional[asyncio.subprocess.Process] = None  # pylint: disable=no-member
         os.makedirs(self.path, exist_ok=True)
 
@@ -35,6 +36,7 @@ class Executor:
 
         logging.info('Starting executor with command: %s in %s - logging to %s', cmd, self.path, self.log_file_path)
         self.log_file = open(self.log_file_path, 'ab')
+        self._process_log_start = self.log_file.tell()
 
         self._process = await asyncio.create_subprocess_exec(
             *shlex.split(cmd),
@@ -98,6 +100,17 @@ class Executor:
             return []
         with open(self.log_file_path) as f:
             lines = f.readlines()
+        if tail is not None:
+            lines = lines[-tail:]
+        return lines
+
+    def get_process_log_by_lines(self, tail: int | None = None) -> list[str]:
+        """Get what the process started last has logged, without the output of the processes before it."""
+        if not os.path.exists(self.log_file_path):
+            return []
+        with open(self.log_file_path, 'rb') as f:
+            f.seek(self._process_log_start)
+            lines = f.read().decode(errors='replace').splitlines(keepends=True)
         if tail is not None:
             lines = lines[-tail:]
         return lines
