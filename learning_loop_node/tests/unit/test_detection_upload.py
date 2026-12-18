@@ -7,12 +7,22 @@ from pathlib import Path
 import httpx
 import pytest
 
-from ...data_classes import BoxDetection, Context, Detections
+from ...data_classes import (
+    BoxDetection,
+    ClassificationDetection,
+    Context,
+    Detections,
+    Point,
+    PointDetection,
+    SegmentationDetection,
+    Shape,
+)
 from ...enums import TrainerState
 from ...globals import GLOBALS
 from ...loop_communication import LoopCommunicator
 from ...trainer.io_helpers import ActiveTrainingIO
 from ...trainer.trainer_node import TrainerNode
+from ..test_helper import serve_fake_loop
 from ..trainer.testing_trainer_logic import TestingTrainerLogic
 
 # pylint: disable=protected-access
@@ -43,6 +53,21 @@ async def test_a_batch_posts_only_the_detections_that_found_something(training_i
     assert loop.batches == [_found(detections[:100]), _found(detections[100:])]
     assert [len(batch) for batch in loop.batches] == [50, 25]
     assert loop.stored == _found(detections)
+
+
+async def test_a_mask_a_point_or_a_classification_alone_is_posted(training_io: ActiveTrainingIO, loop: _FakeLoop):
+    empty = _detections([False] * 6)
+    empty[1].segmentation_detections = [SegmentationDetection(category_name='weed', shape=Shape(points=[Point(x=1, y=2)]),
+                                                              model_name='1.2', confidence=.9, category_id='weed-id')]
+    empty[3].point_detections = [PointDetection(category_name='weed', x=1, y=2, model_name='1.2', confidence=.9,
+                                                category_id='weed-id')]
+    empty[4].classification_detections = [ClassificationDetection(category_name='weed', model_name='1.2',
+                                                                  confidence=.9, category_id='weed-id')]
+    training_io.save_detections(empty)
+
+    await training_io.upload_detetions()
+
+    assert loop.batches == [[str(empty[i].image_id) for i in (1, 3, 4)]]
 
 
 async def test_an_upload_resumed_after_a_failure_sends_no_batch_again(training_io: ActiveTrainingIO, loop: _FakeLoop):
@@ -87,7 +112,7 @@ def loop_fixture() -> _FakeLoop:
 @pytest.fixture(name='training_io')
 async def training_io_fixture(tmp_path: Path, loop: _FakeLoop) -> AsyncIterator[ActiveTrainingIO]:
     communicator = LoopCommunicator()
-    await _serve(communicator, loop)
+    await serve_fake_loop(communicator, loop.handle)
     yield ActiveTrainingIO(str(tmp_path), communicator, CONTEXT)
     await communicator.shutdown()
 
@@ -103,16 +128,9 @@ async def trainer_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                          'hyperparameters': {}})
     trainer.training.training_state = TrainerState.Detected
     node.last_training_io.save(trainer.training)
-    await _serve(node.loop_communicator, loop)
+    await serve_fake_loop(node.loop_communicator, loop.handle)
     yield trainer
     await node.loop_communicator.shutdown()
-
-
-async def _serve(communicator: LoopCommunicator, loop: _FakeLoop) -> None:
-    """Point the communicator at the fake loop, already logged in."""
-    await communicator.shutdown()
-    communicator.async_client = httpx.AsyncClient(base_url=communicator.base_url, cookies={'session': 'logged-in'},
-                                                  transport=httpx.MockTransport(loop.handle))
 
 
 def _detections(found: Sequence[bool], start: int = 0) -> list[Detections]:

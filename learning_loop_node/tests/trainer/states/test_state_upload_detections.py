@@ -58,27 +58,6 @@ async def test_upload_successful(test_initialized_trainer: TestingTrainerLogic):
 
 
 @pytest.mark.asyncio
-async def test_upload_of_a_model_that_found_nothing_is_successful(test_initialized_trainer: TestingTrainerLogic):
-    trainer = test_initialized_trainer
-    create_active_training_file(trainer, training_state=TrainerState.Detected)
-    trainer._init_from_last_training()
-
-    loop_communicator = LoopCommunicator()
-    response = await loop_communicator.get(f'/zauberzeug/projects/{PROJECT}/data')
-    await loop_communicator.shutdown()
-    assert response.status_code == 200, response
-    trainer.active_training_io.save_detections([Detections(image_id=image_id)
-                                                for image_id in response.json()['image_ids']])
-
-    await asyncio.get_running_loop().create_task(
-        trainer._perform_state('upload_detections', TrainerState.DetectionUploading, TrainerState.ReadyForCleanup, trainer.active_training_io.upload_detetions))
-
-    assert trainer.training.training_state == TrainerState.ReadyForCleanup
-    assert not trainer_has_upload_detections_error(trainer)
-    assert trainer.node.last_training_io.load() == trainer.training
-
-
-@pytest.mark.asyncio
 async def test_detection_upload_progress_is_stored(test_initialized_trainer: TestingTrainerLogic):
     trainer = test_initialized_trainer
 
