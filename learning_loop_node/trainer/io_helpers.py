@@ -174,13 +174,16 @@ class ActiveTrainingIO:
             await self._upload_detections_and_save_progress(context, batch_detections, up_progress)
             skip_detections = up_progress
 
-        logging.info('uploaded %d detections', len(detections))
+        logging.info('uploaded the %d non-empty of %d Detections',
+                     sum(1 for d in detections if len(d)), len(detections))
 
     async def _upload_detections_and_save_progress(self, context: Context, batch_detections: List[Detections], up_progress: int):
-        if len(batch_detections) == 0:
-            logging.debug('skipping empty batch')
+        """Post the batch without its empty Detections."""
+        detections_json = [jsonable_encoder(asdict(detections)) for detections in batch_detections if len(detections)]
+        if not detections_json:
+            logging.debug('skipping a batch without detections')
+            self.save_detection_upload_progress(up_progress)
             return
-        detections_json = [jsonable_encoder(asdict(detections)) for detections in batch_detections]
         logging.info('uploading %s detections', len(detections_json))
         response = await self.loop_communicator.post(
             f'/{context.organization}/projects/{context.project}/detections', json=detections_json)
