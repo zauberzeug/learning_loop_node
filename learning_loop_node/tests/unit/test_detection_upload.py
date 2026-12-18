@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 
@@ -70,7 +71,8 @@ async def test_a_mask_a_point_or_a_classification_alone_is_posted(training_io: A
     assert loop.batches == [[str(empty[i].image_id) for i in (1, 3, 4)]]
 
 
-async def test_an_upload_resumed_after_a_failure_sends_no_batch_again(training_io: ActiveTrainingIO, loop: _FakeLoop):
+async def test_a_resumed_upload_resends_no_stored_batch(training_io: ActiveTrainingIO, loop: _FakeLoop,
+                                                        caplog: pytest.LogCaptureFixture):
     first = _detections([i % 2 == 0 for i in range(100)])
     skipped = _detections([False] * 100, start=100)
     last = _detections([i % 3 == 0 for i in range(100)], start=200)
@@ -82,7 +84,9 @@ async def test_an_upload_resumed_after_a_failure_sends_no_batch_again(training_i
     assert training_io.load_detection_upload_progress() == 200
 
     restarted = ActiveTrainingIO(training_io.training_folder, training_io.loop_communicator, CONTEXT)
-    await restarted.upload_detetions()
+    with caplog.at_level(logging.INFO):
+        await restarted.upload_detetions()
+    assert 'uploaded the 34 non-empty of 100 Detections' in caplog.messages
     await restarted.upload_detetions()  # as after another restart
 
     assert loop.batches == [_found(first), _found(last), _found(last)]

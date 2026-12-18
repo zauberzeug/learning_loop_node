@@ -167,15 +167,15 @@ class ActiveTrainingIO:
 
     async def _upload_detections_batched(self, context: Context, detections: List[Detections]):
         batch_size = 100
-        skip_detections = self.load_detection_upload_progress()
-        for i in range(skip_detections, len(detections), batch_size):
+        start = self.load_detection_upload_progress()
+        for i in range(start, len(detections), batch_size):
             up_progress = i + batch_size if i + batch_size < len(detections) else 0
             batch_detections = detections[i:i + batch_size]
             await self._upload_detections_and_save_progress(context, batch_detections, up_progress)
-            skip_detections = up_progress
 
+        remaining = detections[start:]
         logging.info('uploaded the %d non-empty of %d Detections',
-                     sum(1 for d in detections if len(d)), len(detections))
+                     sum(1 for d in remaining if len(d)), len(remaining))
 
     async def _upload_detections_and_save_progress(self, context: Context, batch_detections: List[Detections], up_progress: int):
         """Post the batch without its empty Detections."""
