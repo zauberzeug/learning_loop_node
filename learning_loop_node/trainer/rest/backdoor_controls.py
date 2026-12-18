@@ -39,7 +39,9 @@ async def reset(request: Request):
     async with trainer_node.repeat_loop_lock:
 
         await trainer_node.trainer_logic.abort()
+        await trainer_node.trainer_logic.abort_inference()
         trainer_node.last_training_io.delete()
+        trainer_node.last_inference_io.delete()
         trainer_node.status.reset_all_errors()
 
         try:

@@ -48,7 +48,7 @@ async def test_stop_running_training(test_initialized_trainer: TestingTrainerLog
 
 async def test_stop_during_training_uploads_model(mocker: MockerFixture, test_initialized_trainer: TestingTrainerLogic):
     """stop() during TrainingRunning should let the wind-down states run,
-    so the model ends up uploaded (model_uuid_for_detecting set)."""
+    so the model ends up uploaded."""
 
     trainer = test_initialized_trainer
     mocker.patch('learning_loop_node.data_exchanger.DataExchanger.upload_model_get_uuid',
@@ -64,8 +64,9 @@ async def test_stop_during_training_uploads_model(mocker: MockerFixture, test_in
     await trainer.stop()
 
     await condition(lambda: trainer._training is not None
-                    and trainer.training.model_uuid_for_detecting == '12345678-abcd-1234-abcd-123456789abc',
+                    and trainer.training.training_state == TrainerState.TrainModelUploaded,
                     timeout=10, interval=0.05)
+    assert trainer.active_training_io.load_uploaded_model_uuid() == '12345678-abcd-1234-abcd-123456789abc'
 
 
 async def test_abort_during_training(mocker: MockerFixture, test_initialized_trainer: TestingTrainerLogic):

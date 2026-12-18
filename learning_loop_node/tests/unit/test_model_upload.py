@@ -122,7 +122,6 @@ async def test_a_rejected_format_leaves_the_training_without_a_model_id(trainer:
     await _perform_upload_state(trainer)
 
     assert trainer.training.training_state == TrainerState.ReadyForCleanup
-    assert trainer.training.model_uuid_for_detecting is None
 
 
 async def test_a_format_the_loop_cannot_store_keeps_the_training_and_is_sent_again_later(
@@ -144,7 +143,7 @@ async def test_a_format_the_loop_cannot_store_keeps_the_training_and_is_sent_aga
     assert [put.args[0].split('/')[-2] for put in communicator.put.await_args_list] == \
         ['first', 'second', 'second', 'second']
     assert trainer.training.training_state == TrainerState.TrainModelUploaded
-    assert trainer.training.model_uuid_for_detecting == MODEL_ID
+    assert trainer.active_training_io.load_uploaded_model_uuid() == MODEL_ID
     assert not trainer.errors.has_error_for('upload_model')
 
 
@@ -171,12 +170,12 @@ async def test_a_model_upload_that_keeps_failing_keeps_the_training(trainer: Tes
 
 
 async def test_every_state_waits_before_it_is_tried_again(trainer: TestingTrainerLogic, retry_delays: list[float]):
-    trainer.training.training_state = TrainerState.Detected
-    upload_detections = AsyncMock(side_effect=[OSError('loop unreachable'), OSError('loop unreachable'), None])
+    trainer.training.training_state = TrainerState.TrainingFinished
+    sync = AsyncMock(side_effect=[OSError('loop unreachable'), OSError('loop unreachable'), None])
 
     for _ in range(3):
-        await trainer._perform_state('upload_detections', TrainerState.DetectionUploading, TrainerState.ReadyForCleanup,
-                                     upload_detections)
+        await trainer._perform_state('sync_confusion_matrix', TrainerState.ConfusionMatrixSyncing,
+                                     TrainerState.ReadyForCleanup, sync)
 
     assert _upload_waits(retry_delays) == [5, 10]
     assert trainer.training.training_state == TrainerState.ReadyForCleanup

@@ -147,7 +147,7 @@ async def test_the_results_follow_the_model_in_the_upload_state(trainer: Testing
 
     assert _uploads(communicator) == ['first/file', 'second/file', 'training_results/core', 'training_results/logs']
     assert trainer.training.training_state == TrainerState.TrainModelUploaded
-    assert trainer.training.model_uuid_for_detecting == MODEL_ID
+    assert trainer.active_training_io.load_uploaded_model_uuid() == MODEL_ID
     with zipfile.ZipFile(Path(trainer.training.training_folder) / 'training_results' / 'core.zip') as zipf:
         assert sorted(zipf.namelist()) == [META_FILE, 'result/results.csv']
         meta = json.loads(zipf.read(META_FILE))
@@ -181,7 +181,7 @@ async def test_a_part_that_got_no_answer_is_sent_again_in_the_same_state(
     assert _uploads(communicator) == ['first/file', 'second/file', 'training_results/core', 'training_results/logs',
                                       'training_results/logs']
     assert trainer.training.training_state == TrainerState.TrainModelUploaded
-    assert trainer.training.model_uuid_for_detecting == MODEL_ID
+    assert trainer.active_training_io.load_uploaded_model_uuid() == MODEL_ID
     assert not trainer.errors.has_error_for('upload_model')
 
 
@@ -193,7 +193,7 @@ async def test_a_part_that_never_gets_an_answer_is_skipped_and_the_training_goes
 
     assert _uploads(communicator) == ['first/file', 'second/file'] + ['training_results/core'] * MAX_ATTEMPTS
     assert trainer.training.training_state == TrainerState.TrainModelUploaded
-    assert trainer.training.model_uuid_for_detecting == MODEL_ID
+    assert trainer.active_training_io.load_uploaded_model_uuid() == MODEL_ID
 
 
 async def test_a_failing_results_hook_does_not_stop_the_training(trainer: TestingTrainerLogic):
@@ -207,7 +207,7 @@ async def test_a_failing_results_hook_does_not_stop_the_training(trainer: Testin
 
     assert _uploads(communicator) == ['first/file', 'second/file']
     assert trainer.training.training_state == TrainerState.TrainModelUploaded
-    assert trainer.training.model_uuid_for_detecting == MODEL_ID
+    assert trainer.active_training_io.load_uploaded_model_uuid() == MODEL_ID
 
 
 async def test_a_failing_meta_does_not_stop_the_training(trainer: TestingTrainerLogic):
@@ -274,7 +274,7 @@ async def test_results_the_loop_does_not_store_are_skipped_and_the_training_goes
 
     assert _uploads(communicator) == ['first/file', 'second/file', 'training_results/core', 'training_results/logs']
     assert trainer.training.training_state == TrainerState.TrainModelUploaded
-    assert trainer.training.model_uuid_for_detecting == MODEL_ID
+    assert trainer.active_training_io.load_uploaded_model_uuid() == MODEL_ID
     assert not trainer.errors.has_error_for('upload_model')
 
 

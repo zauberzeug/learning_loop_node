@@ -27,6 +27,7 @@ from .general import (
     NodeStatus,
 )
 from .image_metadata import CaptureMetadata, ImageMetadata, ImagesMetadata
+from .inference import Inference
 from .socket_response import SocketResponse
 from .training import (
     Errors,
@@ -45,7 +46,7 @@ __all__ = [
     'SegmentationDetection', 'Shape', 'Detections',
     'AnnotationNodeStatus', 'Category', 'Context', 'DetectorStatus', 'ErrorConfiguration',
     'ModelInformation', 'NodeState', 'NodeStatus', 'ModelVersionResponse', 'ImagesMetadata', 'CaptureMetadata',
-    'SocketResponse',
+    'SocketResponse', 'Inference',
     'Errors', 'Hyperparameter', 'PretrainedModel', 'Training',
     'TrainingError', 'TrainingOut', 'TrainingStateData', 'TrainingStatus',
 ]
