@@ -50,10 +50,7 @@ A `DataExchanger` sits on top of the communicator to move images and model zips
   it has. Before that process has started, and in a trainer without one, a stop aborts. A
   concrete trainer implements `_train`, `_do_detections`, `_get_new_best_training_state`,
   `_on_metrics_published`, `_get_latest_model_files` and `_clear_training_data`; `TrainerLogic` adds an `Executor` for
-  trainers that shell out to a training process. Every process of a training appends to the same
-  `last_training.log`, so a retried one shares the file with the one that failed: an error is
-  read from `get_process_log_by_lines`, which holds only what the last started process wrote,
-  while `get_log_by_lines` is the whole file. `trainer/training_slot.py` is the right to use
+  trainers that shell out to a training process. `trainer/training_slot.py` is the right to use
   the GPU when several trainers share one (`TRAINING_SLOT_LOCK`, an `flock` on a mounted file):
   `begin_training` takes it before setting anything up and refuses the training if a sibling holds
   it, `_run` releases it after the state machine, and `state` reports `blocked` while a sibling holds
