@@ -195,7 +195,7 @@ class TrainerLogic(TrainerLogicGeneric):
         """
         if self._executor is None:
             return None
-        for line in self._executor.get_log_by_lines(tail=50):
+        for line in self._executor.get_process_log_by_lines(tail=50):
             if 'CUDA out of memory' in line:
                 return 'graphics card is out of memory'
             if 'CUDA error: invalid device ordinal' in line:
