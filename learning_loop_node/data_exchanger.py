@@ -12,6 +12,7 @@ from time import time
 from typing import Any, Dict, List, Optional
 
 import aiofiles  # type: ignore
+from PIL import Image
 
 from .data_classes import Context
 from .helpers.misc import create_resource_paths, create_task, is_valid_image, is_valid_uuid4
@@ -146,6 +147,28 @@ class DataExchanger():
         else:
             logging.debug('Downloaded image "%s"', filename)
 
+    async def download_masks(self, paths: dict[str, str]) -> None:
+        """Download the ground-truth mask of each image to its path, given as `{image_id: path}`.
+
+        A mask that fails to download or is no PNG of mode `L` is logged and not stored.
+        """
+        downloads = [partial(self._download_one_mask, image_id, path) for image_id, path in paths.items()]
+        await self._download_in_chunks(downloads, chunk_size=10, track_progress=False)
+
+    async def _download_one_mask(self, image_id: str, path: str) -> None:
+        url = f'/{self.context.organization}/projects/{self.context.project}/images/{image_id}/mask'
+        response = await self.loop_communicator.get(url)
+        if response.status_code != HTTPStatus.OK:
+            logger.error('bad status code %s for %s. Details: %s', response.status_code, url, response.text)
+            return
+        if not await asyncio.to_thread(_is_valid_mask, response.content):
+            logger.error('Invalid mask for image %s. Skipping it..', image_id)
+            return
+        async with aiofiles.open(f'{path}.tmp', 'wb') as f:
+            await f.write(response.content)
+        os.replace(f'{path}.tmp', path)
+        logger.debug('Downloaded mask "%s"', path)
+
     async def _download_in_chunks(self, downloads: Sequence[Callable[[], Coroutine[Any, Any, None]]],
                                   chunk_size: int, *, track_progress: bool) -> None:
         """Run the downloads `chunk_size` at a time, starting them at least 20 ms apart.
@@ -252,3 +275,13 @@ class DataExchanger():
 def _rejects_upload(status_code: int) -> bool:
     """A client error other than 408 and 429 answers the same however often the upload is sent."""
     return 400 <= status_code < 500 and status_code not in (HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.TOO_MANY_REQUESTS)
+
+
+def _is_valid_mask(content: bytes) -> bool:
+    """A PNG of mode `L` that decodes completely; its size and its values are not checked."""
+    try:
+        with Image.open(BytesIO(content)) as image:
+            image.load()
+            return image.format == 'PNG' and image.mode == 'L'
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return False

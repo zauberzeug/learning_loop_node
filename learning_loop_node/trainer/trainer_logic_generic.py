@@ -423,14 +423,16 @@ class TrainerLogicGeneric(ABC):
 
     async def _prepare(self) -> None:
         """Downloads the images the loop chose for the training to the images_folder and saves their annotations
-        to training.data.image_data.
+        to training.data.image_data, and the ground-truth masks of the images that have one to
+        `training.mask_path(image)`; an image whose mask could not be downloaded is skipped.
         Moves part of the train images to `val` if `compute_validation_set` asks for it (see `validation_set`).
         A malformed `upload_examples` or `upload_logs` ends the training here, before it has run.
         """
         training_results.check_hyperparameters(self.training.hyperparameters)
         self.node.data_exchanger.set_context(self.training.context)
         downloader = TrainingsDownloader(self.node.data_exchanger, self.training.training_number)
-        image_data, skipped_image_count = await downloader.download_training_data(self.training.images_folder)
+        image_data, skipped_image_count = await downloader.download_training_data(self.training.images_folder,
+                                                                                  self.training.masks_folder)
         assign_validation_set(image_data, self.training.hyperparameters)
 
         self.training.image_data = image_data
@@ -620,6 +622,7 @@ class TrainerLogicGeneric(ABC):
     async def _train(self) -> None:
         """Should be used to execute a training.
         At this point, images are already downloaded to the images_folder and annotations are saved in training.data.image_data.
+        The ground-truth mask of an image is at training.mask_path(image).
         If a training is continued, the model is already downloaded.
         The model should be synchronized with the Learning Loop via self._sync_confusion_matrix() every now and then.
         asyncio.CancelledError should be catched and re-raised.

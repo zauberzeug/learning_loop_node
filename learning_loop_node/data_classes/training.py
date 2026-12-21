@@ -2,6 +2,7 @@
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 from uuid import uuid4
@@ -98,6 +99,22 @@ class Training():
     def training_folder_path(self) -> Path:
         return Path(self.training_folder)
 
+    @property
+    def masks_folder(self) -> str:
+        """The ground-truth masks of the project, downloaded with the images. Like the images they stay there for later
+        trainings; a mask is found by `mask_path`.
+        """
+        return f'{self.project_folder}/masks'
+
+    def mask_path(self, image: dict) -> str | None:
+        """The ground-truth mask of one of the training's images, or None if the image has no `mask_updated`.
+
+        The file is named after the image and its `mask_updated`, so a mask changed on the loop is downloaded again.
+        It is read-only: other trainings of the project read the same file.
+        """
+        filename = mask_filename(image)
+        return None if filename is None else f'{self.masks_folder}/{filename}'
+
     @classmethod
     def generate_training(cls, project_folder: str, context: Context, data: Dict[str, Any]) -> 'Training':
         if 'hyperparameters' not in data or not isinstance(data['hyperparameters'], dict):
@@ -142,6 +159,17 @@ class Training():
     def _images_of_set(self, set_name: str) -> list[dict]:
         assert self.image_data is not None, 'Image data not set'
         return [image for image in self.image_data if image['set'] == set_name]
+
+
+def mask_filename(image: dict) -> str | None:
+    """`{image_id}_{mask_updated}.png` for an image with a `mask_updated`, else None.
+
+    The timestamp is normalised, because the loop leaves out its microseconds when they are 0.
+    """
+    if image.get('mask_updated') is None:
+        return None
+    stamp = datetime.fromisoformat(image['mask_updated']).strftime('%Y%m%dT%H%M%S%f')
+    return f'{image["id"]}_{stamp}.png'
 
 
 @dataclass(**KWONLY_SLOTS)
