@@ -34,6 +34,7 @@ async def test_preparing_is_successful(test_initialized_trainer: TestingTrainerL
 
 async def test_preparing_downloads_the_mask_of_every_image_that_has_one(test_initialized_trainer: TestingTrainerLogic):
     trainer = test_initialized_trainer
+    trainer.downloads_masks = True
     create_active_training_file(trainer, training_number=GENERATED_TRAINING)
     trainer._init_from_last_training()
     trainer.node.data_exchanger.set_context(trainer.training.context)

@@ -132,7 +132,7 @@ async def test_a_training_fails_when_none_of_its_masks_could_be_downloaded(tmp_p
                      _image(WITHOUT_MASK, None, image_set='test')])
     loop.masks[WITH_MASK] = (500, b'down')
 
-    trainer, _ = await _prepare_training(TestingTrainerLogic(), tmp_path, monkeypatch, loop)
+    trainer, _ = await _prepare_training(MaskTrainer(), tmp_path, monkeypatch, loop)
 
     assert trainer.training.training_state == TrainerState.ReadyForCleanup
     assert trainer.errors.errors['prepare'] == 'none of the 2 masks could be downloaded'
@@ -140,12 +140,12 @@ async def test_a_training_fails_when_none_of_its_masks_could_be_downloaded(tmp_p
 
 async def test_a_failed_download_among_cached_masks_skips_only_its_image(tmp_path: Path,
                                                                          monkeypatch: pytest.MonkeyPatch):
-    await _prepare_training(TestingTrainerLogic(), tmp_path, monkeypatch)  # caches the mask of WITH_MASK
+    await _prepare_training(MaskTrainer(), tmp_path, monkeypatch)  # caches the mask of WITH_MASK
     loop = FakeLoop([_image(WITH_MASK, MASK_UPDATED), _image(ALSO_WITH_MASK, MASK_UPDATED),
                      _image(WITHOUT_MASK, None, image_set='test')])
     loop.masks[ALSO_WITH_MASK] = (500, b'down')
 
-    trainer, _ = await _prepare_training(TestingTrainerLogic(), tmp_path, monkeypatch, loop)
+    trainer, _ = await _prepare_training(MaskTrainer(), tmp_path, monkeypatch, loop)
 
     assert trainer.training.training_state == TrainerState.DataDownloaded
     assert not trainer.errors.has_error_for('prepare')
@@ -213,8 +213,9 @@ def test_the_mask_filename_does_not_depend_on_how_the_loop_writes_zero_microseco
     assert mask_filename(_image_of_an_older_loop(FROM_AN_OLDER_LOOP)) is None
 
 
-async def test_a_trainer_finds_the_masks_at_their_mask_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    trainer, loop = await _prepare_training(TestingTrainerLogic(), tmp_path, monkeypatch)
+async def test_a_trainer_that_asks_for_masks_finds_them_at_their_mask_path(tmp_path: Path,
+                                                                          monkeypatch: pytest.MonkeyPatch):
+    trainer, loop = await _prepare_training(MaskTrainer(), tmp_path, monkeypatch)
 
     with_mask, without_mask = trainer.training.image_data or []
     assert trainer.training.masks_folder == f'{trainer.training.project_folder}/masks'
@@ -227,11 +228,27 @@ async def test_a_trainer_finds_the_masks_at_their_mask_path(tmp_path: Path, monk
 
 async def test_a_later_training_of_the_project_downloads_no_mask_again(tmp_path: Path,
                                                                        monkeypatch: pytest.MonkeyPatch):
-    await _prepare_training(TestingTrainerLogic(), tmp_path, monkeypatch)
-    trainer, loop = await _prepare_training(TestingTrainerLogic(), tmp_path, monkeypatch)
+    await _prepare_training(MaskTrainer(), tmp_path, monkeypatch)
+    trainer, loop = await _prepare_training(MaskTrainer(), tmp_path, monkeypatch)
 
     assert not loop.mask_requests
     assert Path(trainer.training.mask_path((trainer.training.image_data or [])[0]) or '').read_bytes() == _png()
+
+
+async def test_a_trainer_that_does_not_ask_for_masks_gets_none_even_in_a_project_with_masks(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    assert TestingTrainerLogic.downloads_masks is False
+    trainer, loop = await _prepare_training(TestingTrainerLogic(), tmp_path, monkeypatch)
+
+    assert not loop.mask_requests
+    assert not Path(trainer.training.masks_folder).exists()
+    assert trainer.training.image_ids() == [WITH_MASK, WITHOUT_MASK]
+
+
+class MaskTrainer(TestingTrainerLogic):
+    """A trainer that asks for masks, as a segmentation trainer does."""
+    __test__ = False
+    downloads_masks = True
 
 
 async def _prepare_training(trainer: TestingTrainerLogic, folder: Path, monkeypatch: pytest.MonkeyPatch,

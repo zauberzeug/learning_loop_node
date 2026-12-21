@@ -101,8 +101,9 @@ class Training():
 
     @property
     def masks_folder(self) -> str:
-        """The ground-truth masks of the project, downloaded with the images. Like the images they stay there for later
-        trainings; a mask is found by `mask_path`.
+        """The ground-truth masks of the project, downloaded with the images for a trainer that asks for them
+        (`TrainerLogicGeneric.downloads_masks`). Like the images they stay there for later trainings; a mask is found
+        by `mask_path`.
         """
         return f'{self.project_folder}/masks'
 
