@@ -191,11 +191,13 @@ class TrainerLogic(TrainerLogicGeneric):
         """Reports what went wrong to the Learning Loop by reading self.executor's log.
 
         The default recognises the CUDA failures every trainer hits. Override to add messages a
-        particular training framework produces, and call super() to keep these.
+        particular training framework produces, and call super() to keep these. Read them from
+        `get_process_log_by_lines`: the log also holds the output of the processes a retry follows,
+        and a message found there ends the retry.
         """
         if self._executor is None:
             return None
-        for line in self._executor.get_log_by_lines(tail=50):
+        for line in self._executor.get_process_log_by_lines(tail=50):
             if 'CUDA out of memory' in line:
                 return 'graphics card is out of memory'
             if 'CUDA error: invalid device ordinal' in line:
