@@ -7,7 +7,6 @@ from ...data_classes import (
     ImageMetadata,
     Observation,
     PointDetection,
-    SegmentationDetection,
 )
 
 
@@ -26,11 +25,7 @@ class CamObservationHistory:
 
     def get_causes_to_upload(self, image_metadata: ImageMetadata) -> List[str]:
         causes = set()
-        for detection in image_metadata.box_detections + image_metadata.point_detections + image_metadata.segmentation_detections + image_metadata.classification_detections:
-            if isinstance(detection, SegmentationDetection):
-                # self.recent_observations.append(Observation(detection))
-                causes.add('segmentation_detection')
-                continue
+        for detection in image_metadata.box_detections + image_metadata.point_detections + image_metadata.classification_detections:
             if isinstance(detection, ClassificationDetection):
                 # self.recent_observations.append(Observation(detection))
                 if self.min_uncertain_threshold <= detection.confidence <= self.max_uncertain_threshold:

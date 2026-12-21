@@ -39,10 +39,6 @@ async def test_sio_detect(test_detector_node, sio_client):
     assert result['point_detections'][0]['category_name'] == 'some_category_name_2'
     assert result['point_detections'][0]['category_id'] == 'some_id_2'
 
-    assert len(result['segmentation_detections']) == 1
-    assert result['segmentation_detections'][0]['category_name'] == 'some_category_name_3'
-    assert result['segmentation_detections'][0]['category_id'] == 'some_id_3'
-
     assert len(result['classification_detections']) == 1
     assert result['classification_detections'][0]['category_name'] == 'some_category_name_4'
     assert result['classification_detections'][0]['category_id'] == 'some_id_4'
@@ -75,10 +71,6 @@ def test_rest_detect(test_detector_node: DetectorNode, grouping_key: str):
     assert result['point_detections'][0]['category_name'] == 'some_category_name_2'
     assert result['point_detections'][0]['category_id'] == 'some_id_2'
 
-    assert len(result['segmentation_detections']) == 1
-    assert result['segmentation_detections'][0]['category_name'] == 'some_category_name_3'
-    assert result['segmentation_detections'][0]['category_id'] == 'some_id_3'
-
 
 def test_rest_upload(test_detector_node: DetectorNode):
     assert len(get_outbox_files(test_detector_node.outbox)) == 0
@@ -89,7 +81,6 @@ def test_rest_upload(test_detector_node: DetectorNode):
     assert len(get_outbox_files(test_detector_node.outbox)) == 2, 'There should be one image and one .json file.'
 
 
-@pytest.mark.parametrize('test_detector_node', [True], indirect=True)
 async def test_sio_upload(test_detector_node: DetectorNode, sio_client):
     assert len(get_outbox_files(test_detector_node.outbox)) == 0
 

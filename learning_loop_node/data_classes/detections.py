@@ -76,42 +76,11 @@ class ClassificationDetection():
 
 
 @dataclass(**KWONLY_SLOTS)
-class Point():
-    x: int
-    y: int
-
-    def __str__(self):
-        return f'x:{self.x} y: {self.y}'
-
-
-@dataclass(**KWONLY_SLOTS)
-class Shape():
-    points: List[Point]
-
-    def __str__(self):
-        return ', '. join([str(s) for s in self.points])
-
-
-@dataclass(**KWONLY_SLOTS)
-class SegmentationDetection():
-    category_name: str
-    shape: Union[Shape, str]
-    model_name: str
-    confidence: float
-    category_id: Optional[str] = None
-
-    def __str__(self):
-        return f'shape:{str(self.shape)}, c: {self.confidence:.2f} -> {self.category_name}'
-
-
-@dataclass(**KWONLY_SLOTS)
 class Detections():
     box_detections: List[BoxDetection] = field(default_factory=list, metadata={
         'description': 'List of box detections'})
     point_detections: List[PointDetection] = field(default_factory=list, metadata={
         'description': 'List of point detections'})
-    segmentation_detections: List[SegmentationDetection] = field(default_factory=list, metadata={
-        'description': 'List of segmentation detections'})
     classification_detections: List[ClassificationDetection] = field(default_factory=list, metadata={
         'description': 'List of classification detections'})
 
@@ -119,13 +88,13 @@ class Detections():
         'description': 'Image uuid'})
 
     def __len__(self):
-        return len(self.box_detections) + len(self.point_detections) + len(self.segmentation_detections) + len(self.classification_detections)
+        return len(self.box_detections) + len(self.point_detections) + len(self.classification_detections)
 
 
 # TODO make dataclass
 class Observation():
 
-    def __init__(self, detection: Union[BoxDetection, PointDetection, SegmentationDetection, ClassificationDetection]):
+    def __init__(self, detection: Union[BoxDetection, PointDetection, ClassificationDetection]):
         self.detection = detection
         self.last_seen = datetime.now()
 

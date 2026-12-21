@@ -53,15 +53,6 @@ def dummy_model_on_disk():
     yield model_dir
 
 
-def should_have_segmentations(request) -> bool:
-    should_have_seg = False
-    try:
-        should_have_seg = request.param
-    except Exception:
-        pass
-    return should_have_seg
-
-
 @pytest.fixture(scope="session", name="event_loop")
 def fixture_event_loop():
     """Overrides pytest default function scoped event loop"""

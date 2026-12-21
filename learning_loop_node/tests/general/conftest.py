@@ -23,7 +23,7 @@ async def create_project_for_module():
     await asyncio.sleep(1)
     project_configuration = {
         'project_name': PROJECT, 'inbox': 0, 'annotate': 0, 'review': 0, 'complete': 3, 'image_style': 'beautiful',
-        'box_categories': 2, 'point_categories': 2, 'segmentation_categories': 2, 'thumbs': False, 'tags': 0,
+        'box_categories': 2, 'point_categories': 2, 'segmentation_categories': 1, 'thumbs': False, 'tags': 0,
         'trainings': 1, 'box_detections': 3, 'box_annotations': 0}
     assert (await loop_communicator.post("/zauberzeug/projects/generator", json=project_configuration)).status_code == 200
     yield

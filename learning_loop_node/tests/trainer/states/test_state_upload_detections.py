@@ -36,7 +36,7 @@ async def create_valid_detection_file(trainer: TrainerLogic, number_of_entries: 
     box_detections = [box_detection]
 
     detection_entry = from_dict(data_class=Detections, data={'image_id': image_id, 'box_detections': box_detections,
-                                                             'point_detections': [], 'segmentation_detections': []})
+                                                             'point_detections': []})
     detections = [detection_entry] * number_of_entries
 
     assert trainer.active_training_io is not None
