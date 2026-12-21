@@ -168,6 +168,14 @@ def _update_attribute_dict(obj: dict, **kwargs) -> None:
         obj[key] = value
 
 
+async def serve_fake_loop(communicator: LoopCommunicator,
+                          handler: Callable[[httpx.Request], httpx.Response]) -> None:
+    """Route the communicator's requests to `handler`, already logged in."""
+    await communicator.shutdown()
+    communicator.async_client = httpx.AsyncClient(base_url=communicator.base_url, cookies={'session': 'logged-in'},
+                                                  transport=httpx.MockTransport(handler))
+
+
 def get_dummy_detections() -> Detections:
     return Detections(
         box_detections=[

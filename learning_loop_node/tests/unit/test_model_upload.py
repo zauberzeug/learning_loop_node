@@ -15,6 +15,7 @@ from ...loop_communication import LoopCommunicator
 from ...trainer.exceptions import CriticalError, ModelUploadFailedError
 from ...trainer.trainer_logic_generic import BASE_RETRY_DELAY
 from ...trainer.trainer_node import TrainerNode
+from ..test_helper import serve_fake_loop
 from ..trainer.testing_trainer_logic import TestingTrainerLogic
 
 # pylint: disable=protected-access
@@ -79,9 +80,7 @@ async def test_a_rate_limit_is_left_to_the_communicator(retry_delays: list[float
         puts.append(request)
         return httpx.Response(429)
     communicator = LoopCommunicator()
-    await communicator.shutdown()
-    communicator.async_client = httpx.AsyncClient(base_url=communicator.base_url, cookies={'session': 'logged-in'},
-                                                  transport=httpx.MockTransport(rate_limit))
+    await serve_fake_loop(communicator, rate_limit)
 
     with pytest.raises(ModelUploadFailedError):
         await DataExchanger(None, communicator).upload_model_get_uuid(CONTEXT, [], 1, 'some_format')
