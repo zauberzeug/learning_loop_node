@@ -89,6 +89,10 @@ training when one of them is empty; a node that filters them further needs to ch
 counts as undeclared; a trainer lists `COMPUTE_VALIDATION_SET_HYPERPARAMETER` among its own so the loop
 offers it as a switch.
 
+Masks travel as files, never in a data class. A trainer with `downloads_masks = True` finds an image's mask at
+`Training.mask_path(image)`, in the project's read-only cache keyed by `mask_updated`. An image whose mask fails to
+download is skipped; the training ends only when none of its masks is there, cached or downloaded.
+
 `trainer/cuda.py` is the one exception to that framework independence, and holds everything
 about a batch-size probe that torch has to answer. `limit_cuda_memory` turns a `--vram-limit-gb`
 setting into the cap that holds the process to it and remembers it as the budget a probe in the

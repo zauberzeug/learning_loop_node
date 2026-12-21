@@ -225,6 +225,13 @@ Trainers fetch the images and anntoations from the Learning Loop to train new mo
 
 - if the command line tool "jpeginfo" is installed, the downloader will drop corrupted images automatically
 
+### Masks
+
+A segmentation trainer sets `downloads_masks = True` to get the mask of every image with a `mask_updated` as a file at
+`self.training.mask_path(image)`: an 8-bit greyscale PNG of the image's size, 0 for background and 255 for foreground.
+The masks are cached in the project folder, keyed by `mask_updated`, and are read-only. An image whose mask fails to
+download is skipped; the training ends only when none of its masks is there, cached or downloaded.
+
 ### Training results
 
 Together with its model, a trainer uploads the results of the training to the Learning Loop, e.g. the
