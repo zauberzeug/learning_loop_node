@@ -3,6 +3,8 @@ import logging
 import os
 import shutil
 import zipfile
+from collections.abc import Callable, Coroutine, Sequence
+from functools import partial
 from glob import glob
 from http import HTTPStatus
 from io import BytesIO
@@ -125,17 +127,9 @@ class DataExchanger():
         logging.info('Downloading %s new images to %s..', num_new_image_ids, image_folder)
         os.makedirs(image_folder, exist_ok=True)
 
-        progress_factor = 0.5 / num_new_image_ids  # second 50% of progress is for downloading images
-        for i in range(0, num_new_image_ids, chunk_size):
-            self.progress = 0.5 + i * progress_factor
-            chunk_paths = paths[i:i+chunk_size]
-            chunk_ids = new_image_uuids[i:i+chunk_size]
-            tasks = []
-            for j, chunk_j in enumerate(chunk_paths):
-                start = time()
-                tasks.append(create_task(self._download_one_image(chunk_j, chunk_ids[j], image_folder)))
-                await asyncio.sleep(max(0, 0.02 - (time() - start)))  # prevent too many requests at once
-            await asyncio.gather(*tasks)
+        downloads = [partial(self._download_one_image, path, image_id, image_folder)
+                     for path, image_id in zip(paths, new_image_uuids, strict=True)]
+        await self._download_in_chunks(downloads, chunk_size, track_progress=True)
         self.progress = 1.0
 
     async def _download_one_image(self, path: str, image_id: str, image_folder: str) -> None:
@@ -151,6 +145,22 @@ class DataExchanger():
             os.remove(filename)
         else:
             logging.debug('Downloaded image "%s"', filename)
+
+    async def _download_in_chunks(self, downloads: Sequence[Callable[[], Coroutine[Any, Any, None]]],
+                                  chunk_size: int, *, track_progress: bool) -> None:
+        """Run the downloads `chunk_size` at a time, starting them at least 20 ms apart.
+
+        With `track_progress`, `progress` runs over its second half, which belongs to the images.
+        """
+        for i in range(0, len(downloads), chunk_size):
+            if track_progress:
+                self.progress = 0.5 + i * (0.5 / len(downloads))
+            tasks = []
+            for download in downloads[i:i+chunk_size]:
+                start = time()
+                tasks.append(create_task(download()))
+                await asyncio.sleep(max(0, 0.02 - (time() - start)))
+            await asyncio.gather(*tasks)
 
     async def download_model(self, target_folder: str, context: Context, model_uuid: str, model_format: str) -> List[str]:
         """Downloads a model (and additional meta data like model.json) and returns the paths of the downloaded files.
