@@ -2,9 +2,11 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 from asyncio import Task
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import datetime
 from glob import glob
@@ -12,11 +14,12 @@ from io import BufferedReader, TextIOWrapper
 from multiprocessing import Event
 from multiprocessing.synchronize import Event as SyncEvent
 from threading import Lock
-from typing import List, Optional, Tuple, TypeVar, Union
+from typing import List, Optional, Tuple, TypeAlias, TypeVar, Union
 
 import aiohttp
 import numpy as np
 from fastapi.encoders import jsonable_encoder
+from PIL import Image
 
 from ..data_classes import ImageMetadata
 from ..enums import OutboxMode
@@ -25,6 +28,11 @@ from ..helpers import environment_reader, run
 from ..helpers.misc import ImageData, numpy_array_to_jpg_bytes
 
 T = TypeVar('T')
+
+_MODEL_VERSION = re.compile(r'[0-9]+(\.[0-9]+)*')
+
+MaskData: TypeAlias = bytes | np.ndarray
+"""A predicted mask: PNG bytes, or a uint8 array of the image's height and width that the outbox encodes as PNG."""
 
 
 class Outbox():
@@ -35,6 +43,7 @@ class Outbox():
     Any image can be saved to the normal or the priority queue.
     Images in the priority queue are uploaded first.
     The normal queue is limited to MAX_OUTBOX_SIZE images (default 1000); the oldest are dropped first.
+    The masks models predicted for an image travel with it as `image_{id}.prediction.{model_version}.png`.
     """
 
     def __init__(self) -> None:
@@ -79,13 +88,24 @@ class Outbox():
     async def save(self,
                    image: ImageData,
                    image_metadata: Optional[ImageMetadata] = None,
-                   upload_priority: bool = False) -> None:
+                   upload_priority: bool = False,
+                   predicted_masks: Mapping[str, MaskData] | None = None) -> None:
         """
         Save an image and its metadata to disk.
 
         A pixel array is encoded as JPEG here, image bytes are stored unchanged for the loop to validate.
+        `predicted_masks` maps a model version to the mask that model predicted for the image, of the image's size
+        and with the confidence 0-255: an array is encoded as an 8-bit greyscale PNG, PNG bytes are stored unchanged.
         The data will be picked up by the continuous upload process.
+
+        :raises ValueError: If a key of `predicted_masks` is no model version, or a mask neither bytes nor a 2D uint8
+            array.
         """
+        predicted_masks = predicted_masks or {}
+        for version, mask in predicted_masks.items():
+            if not isinstance(version, str) or not _MODEL_VERSION.fullmatch(version) or not _is_mask_data(mask):
+                raise ValueError('expected PNG bytes or a 2D uint8 array keyed by a model version, '
+                                 f'got {type(mask).__name__} for {version!r}')
 
         jpg_bytes = numpy_array_to_jpg_bytes(image) if isinstance(image, np.ndarray) else image
 
@@ -95,7 +115,8 @@ class Outbox():
         identifier = datetime.now().isoformat(sep='_', timespec='microseconds')
 
         try:
-            await run.io_bound(self._save_files_to_disk, identifier, jpg_bytes, image_metadata, upload_priority)
+            await run.io_bound(self._save_files_to_disk, identifier, jpg_bytes, image_metadata, upload_priority,
+                               predicted_masks)
         except Exception as e:
             self.log.error('Failed to save files for image %s: %s', identifier, e)
             return
@@ -111,7 +132,8 @@ class Outbox():
                             identifier: str,
                             jpeg_image: bytes,
                             image_metadata: ImageMetadata,
-                            upload_priority: bool) -> None:
+                            upload_priority: bool,
+                            predicted_masks: Mapping[str, MaskData]) -> None:
         subpath = 'priority' if upload_priority else 'normal'
         full_path = f'{self.path}/{subpath}/{identifier}'
         if os.path.exists(full_path):
@@ -125,6 +147,14 @@ class Outbox():
 
         with open(tmp + f'/image_{identifier}.jpg', 'wb') as f:
             f.write(jpeg_image)
+
+        for version, mask in predicted_masks.items():
+            mask_path = tmp + f'/image_{identifier}.prediction.{version}.png'
+            if isinstance(mask, np.ndarray):
+                Image.fromarray(mask).save(mask_path, format='PNG')
+            else:
+                with open(mask_path, 'wb') as f:
+                    f.write(mask)
 
         if not os.path.exists(tmp):
             self.log.error('Could not rename %s to %s', tmp, full_path)
@@ -214,7 +244,7 @@ class Outbox():
     async def _upload_batch(self, items: List[str]) -> None:
         """
         Uploads a batch of images to the server.
-        :param items: List of folders to upload (each folder contains an image and a metadata file)
+        :param items: List of folders to upload (each folder contains an image, a metadata file and its predicted masks)
         """
 
         data: List[Tuple[str, Union[TextIOWrapper, BufferedReader]]] = []
@@ -225,6 +255,8 @@ class Outbox():
             identifier = os.path.basename(item)
             data.append(('files', open(f'{item}/image_{identifier}.json', 'r')))
             data.append(('files', open(f'{item}/image_{identifier}.jpg', 'rb')))
+            masks = sorted(name for name in os.listdir(item) if name.startswith(f'image_{identifier}.prediction.'))
+            data.extend(('files', open(f'{item}/{name}', 'rb')) for name in masks)
 
         try:
             async with aiohttp.ClientSession() as session:
@@ -313,3 +345,9 @@ class Outbox():
                 raise TimeoutError(f'Upload thread did not terminate within {self.UPLOAD_TIMEOUT_S} seconds.') from e
 
         self.log.debug('set outbox mode to %s', mode)
+
+
+def _is_mask_data(mask: object) -> bool:
+    if isinstance(mask, np.ndarray):
+        return mask.ndim == 2 and mask.dtype == np.uint8
+    return isinstance(mask, bytes)

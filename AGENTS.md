@@ -65,7 +65,10 @@ A `DataExchanger` sits on top of the communicator to move images and model zips
   model keeps serving until the new one is ready (unless `EXCLUSIVE_MODEL_BUILD` frees VRAM first).
   `OperationMode` gates whether updates may happen at all. Detections flow through
   `RelevanceFilter`, which writes selected images to the `Outbox` on disk; a separate upload process
-  drains it.
+  drains it. A detector's masks (the arrays of a `MaskDetectorLogic` and the PNG bytes of `upload_images`;
+  `Outbox.save` takes both) wait there as `image_{id}.prediction.{model_version}.png` beside the image, an array
+  encoded as PNG only when the outbox saves it and PNG bytes stored unchanged, and go to the loop in the same
+  `POST .../images`.
 
 `trainer/subprocess.py`, `trainer/batch_size.py` and `trainer/metrics.py` hold the parts of a
 trainer that are not framework-specific. `iterator_cpu_bound` runs a training generator in a
