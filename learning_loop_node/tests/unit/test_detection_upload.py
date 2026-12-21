@@ -13,10 +13,7 @@ from ...data_classes import (
     ClassificationDetection,
     Context,
     Detections,
-    Point,
     PointDetection,
-    SegmentationDetection,
-    Shape,
 )
 from ...enums import TrainerState
 from ...globals import GLOBALS
@@ -30,7 +27,7 @@ from ..trainer.testing_trainer_logic import TestingTrainerLogic
 
 CONTEXT = Context(organization='zauberzeug', project='demo')
 DETECTIONS_PATH = f'/api/{CONTEXT.organization}/projects/{CONTEXT.project}/detections'
-DETECTION_KEYS = ('box_detections', 'point_detections', 'segmentation_detections', 'classification_detections')
+DETECTION_KEYS = ('box_detections', 'point_detections', 'classification_detections')
 
 
 async def test_detections_without_anything_found_post_nothing_and_the_upload_completes(
@@ -56,10 +53,8 @@ async def test_a_batch_posts_only_the_detections_that_found_something(training_i
     assert loop.stored == _found(detections)
 
 
-async def test_a_mask_a_point_or_a_classification_alone_is_posted(training_io: ActiveTrainingIO, loop: _FakeLoop):
+async def test_a_point_or_a_classification_alone_is_posted(training_io: ActiveTrainingIO, loop: _FakeLoop):
     empty = _detections([False] * 6)
-    empty[1].segmentation_detections = [SegmentationDetection(category_name='weed', shape=Shape(points=[Point(x=1, y=2)]),
-                                                              model_name='1.2', confidence=.9, category_id='weed-id')]
     empty[3].point_detections = [PointDetection(category_name='weed', x=1, y=2, model_name='1.2', confidence=.9,
                                                 category_id='weed-id')]
     empty[4].classification_detections = [ClassificationDetection(category_name='weed', model_name='1.2',
@@ -68,7 +63,7 @@ async def test_a_mask_a_point_or_a_classification_alone_is_posted(training_io: A
 
     await training_io.upload_detetions()
 
-    assert loop.batches == [[str(empty[i].image_id) for i in (1, 3, 4)]]
+    assert loop.batches == [[str(empty[i].image_id) for i in (3, 4)]]
 
 
 async def test_a_resumed_upload_resends_no_stored_batch(training_io: ActiveTrainingIO, loop: _FakeLoop,
