@@ -6,10 +6,10 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
-from typing import Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import numpy as np
 import socketio
@@ -34,7 +34,7 @@ from ..helpers import background_tasks, environment_reader, run
 from ..helpers.misc import ImageData, image_from_dict, jpg_bytes_to_numpy_array
 from ..node import Node
 from .categories import category_by_name
-from .detector_logic import DetectorLogic, DetectorLogicFactory
+from .detector_logic import DetectorLogic, DetectorLogicFactory, MaskDetectorLogic
 from .exceptions import NodeNeedsRestartError
 from .inbox_filter.relevance_filter import RelevanceFilter
 from .outbox import Outbox
@@ -45,6 +45,8 @@ from .rest import model_version_control as rest_version_control
 from .rest import operation_mode as rest_mode
 from .rest import outbox_mode as rest_outbox_mode
 from .rest import upload as rest_upload
+
+logger = logging.getLogger(__name__)
 
 
 class DetectorNode(Node):
@@ -352,6 +354,8 @@ class DetectorNode(Node):
               may carry `tags`, `source`, `created` and `state`. A `state` of e.g. "trash" makes the
               loop file the image into that state instead of its default one.
             - upload_priority: Whether to upload with priority (optional)
+            - predicted_masks: The masks models predicted for the image, as a dict from the model version to an 8-bit
+              greyscale PNG of the image's size whose values 0-255 are the confidence (optional)
             """
             self.log.debug('Processing upload via socketio.')
 
@@ -380,7 +384,8 @@ class DetectorNode(Node):
                 await self.upload_images(
                     images=[image],
                     images_metadata=ImagesMetadata(items=[image_metadata]) if metadata else None,
-                    upload_priority=data.get('upload_priority', False)
+                    upload_priority=data.get('upload_priority', False),
+                    predicted_masks=[data['predicted_masks']] if data.get('predicted_masks') else None,
                 )
             except Exception as e:
                 self.log.exception('could not upload via socketio')
@@ -635,16 +640,18 @@ class DetectorNode(Node):
         cares about uploading to the loop and returns the detections as ImageMetadata object.
         The image is a pixel array or JPEG bytes; JPEG bytes are decoded for the inference
         and stored as they are if the image is uploaded.
+        The mask a `MaskDetectorLogic` predicts is uploaded with the image if it is a uint8 array of the image's size.
         Raises exception if no model is loaded.
         """
         _unwrap_detector(self._detector)  # fails fast, before the decode
         array = await _pixel_array(image)
         async with self.detection_lock:
             detector = _unwrap_detector(self._detector)
-            detections = await run.io_bound(detector.logic.evaluate, array)
+            detections, mask = await run.io_bound(_evaluate, detector.logic, array)
 
         capture = CaptureMetadata(camera_id=camera_id, tags=tags, source=source, creation_date=creation_date)
-        self._finish_detection(detections, image, capture, autoupload)
+        predicted = {} if autoupload == 'disabled' else _predicted_masks(detector, mask, array.shape, capture)
+        self._finish_detection(detections, image, capture, autoupload, predicted)
         return detections
 
     async def get_batch_detections(self,
@@ -660,6 +667,8 @@ class DetectorNode(Node):
         Each image is a pixel array or JPEG bytes; JPEG bytes are decoded for the inference
         and stored as they are if the image is uploaded.
         `capture_metadata` holds the camera, tags, source and creation date of each image.
+        The masks a `MaskDetectorLogic` predicts are uploaded with their images if they are uint8 arrays of their
+        sizes.
         Raises exception if no model is loaded.
         """
         if len(capture_metadata) != len(images):
@@ -668,17 +677,20 @@ class DetectorNode(Node):
         arrays = await asyncio.gather(*(_pixel_array(image) for image in images))
         async with self.detection_lock:
             detector = _unwrap_detector(self._detector)
-            all_detections = await run.io_bound(detector.logic.batch_evaluate, arrays)
+            all_detections, masks = await run.io_bound(_batch_evaluate, detector.logic, arrays)
 
-        for detections, image, capture in zip(all_detections.items, images, capture_metadata):
-            self._finish_detection(detections, image, capture, autoupload)
+        per_image = zip(all_detections.items, images, arrays, capture_metadata, masks)
+        for detections, image, array, capture, mask in per_image:
+            predicted = {} if autoupload == 'disabled' else _predicted_masks(detector, mask, array.shape, capture)
+            self._finish_detection(detections, image, capture, autoupload, predicted)
         return all_detections
 
     def _finish_detection(self,
                           detections: ImageMetadata,
                           image: ImageData,
                           capture: CaptureMetadata,
-                          autoupload: str) -> None:
+                          autoupload: str,
+                          predicted_masks: dict[str, np.ndarray]) -> None:
         detections.tags.extend(capture.tags)
         detections.source = capture.source
         detections.created = capture.creation_date
@@ -686,11 +698,12 @@ class DetectorNode(Node):
         self.log.debug('Detected: %d boxes, %d points, %d classes', len(detections.box_detections),
                        len(detections.point_detections), len(detections.classification_detections))
 
+        masks: dict[str, Any] = {'predicted_masks': predicted_masks} if predicted_masks else {}
         if autoupload == 'filtered':
             background_tasks.create(
-                self.relevance_filter.may_upload_detections(detections, capture.camera_id, image))
+                self.relevance_filter.may_upload_detections(detections, capture.camera_id, image, **masks))
         elif autoupload == 'all':
-            background_tasks.create(self.outbox.save(image, detections))
+            background_tasks.create(self.outbox.save(image, detections, **masks))
         elif autoupload == 'disabled':
             pass
         else:
@@ -700,7 +713,8 @@ class DetectorNode(Node):
             self, *,
             images: Sequence[ImageData],
             images_metadata: Optional[ImagesMetadata] = None,
-            upload_priority: bool = False
+            upload_priority: bool = False,
+            predicted_masks: Sequence[Mapping[str, bytes]] | None = None
     ) -> None:
         """Save images to the outbox using an asyncio executor.
         Used by SIO and REST upload endpoints.
@@ -708,16 +722,21 @@ class DetectorNode(Node):
         :param images: List of images to upload, pixel arrays or JPEG bytes
         :param images_metadata: Optional metadata for all images
         :param upload_priority: Whether to upload the images with priority
-        :raises ValueError: If the number of images and number of metadata items do not match
+        :param predicted_masks: Optional masks for all images, each keyed by the version of the model that predicted it
+            (see `Outbox.save`)
+        :raises ValueError: If the number of images and number of metadata items or predicted masks do not match
         """
 
         if images_metadata and len(images_metadata.items) != len(images):
             raise ValueError('Number of images and number of metadata items do not match')
+        if predicted_masks is not None and len(predicted_masks) != len(images):
+            raise ValueError('Number of images and number of predicted masks do not match')
 
         for i, image in enumerate(images):
             image_metadata = images_metadata.items[i] if images_metadata else ImageMetadata()
             image_metadata.tags.append('picked_by_system')
-            await self.outbox.save(image, image_metadata, upload_priority)
+            await self.outbox.save(image, image_metadata, upload_priority,
+                                   predicted_masks=predicted_masks[i] if predicted_masks else None)
 
     def add_category_id_to_detections(self, model_info: ModelInformation, image_metadata: ImageMetadata):
         """Resolve each detection's category id from its name, in metadata a client uploaded.
@@ -775,6 +794,49 @@ async def _pixel_array(image: ImageData) -> np.ndarray:
     if isinstance(image, np.ndarray):
         return image
     return await run.io_bound(jpg_bytes_to_numpy_array, image)
+
+
+def _evaluate(logic: DetectorLogic, image: np.ndarray) -> tuple[ImageMetadata, np.ndarray | None]:
+    if isinstance(logic, MaskDetectorLogic):
+        return logic.evaluate_with_mask(image)
+    return logic.evaluate(image), None
+
+
+def _batch_evaluate(logic: DetectorLogic,
+                    images: list[np.ndarray]) -> tuple[ImagesMetadata, Sequence[np.ndarray | None]]:
+    if not isinstance(logic, MaskDetectorLogic):
+        all_detections = logic.batch_evaluate(images)
+        return all_detections, [None] * len(all_detections.items)
+    all_detections, masks = logic.batch_evaluate_with_masks(images)
+    if len(masks) != len(all_detections.items):
+        raise ValueError(f'got {len(masks)} predicted masks for {len(all_detections.items)} images')
+    return all_detections, masks
+
+
+def _predicted_masks(detector: _ActiveDetector,
+                     mask: np.ndarray | None,
+                     image_shape: tuple[int, ...],
+                     capture: CaptureMetadata) -> dict[str, np.ndarray]:
+    """A copy of the mask keyed by the model's version, or nothing if there is none or it does not fit the image."""
+    if mask is None:
+        return {}
+    try:
+        _check_mask(mask, height=image_shape[0], width=image_shape[1])
+    except ValueError as e:
+        logger.error('Dropped the mask model %s predicted for the image of camera %s, source %s, created %s: %s',
+                     detector.model_info.version, capture.camera_id, capture.source, capture.creation_date, e)
+        return {}
+    return {detector.model_info.version: mask.copy()}
+
+
+def _check_mask(mask: object, *, height: int, width: int) -> None:
+    """:raises ValueError: Unless the mask is a uint8 array of `height` x `width` pixels."""
+    if not isinstance(mask, np.ndarray):
+        raise ValueError(f'{type(mask).__name__} instead of an array')
+    if mask.dtype != np.uint8:
+        raise ValueError(f'{mask.dtype} instead of uint8')
+    if mask.shape != (height, width):
+        raise ValueError(f"shape {mask.shape} instead of the image's {(height, width)}")
 
 
 def _capture_metadata(batch_data: dict, image_data: dict) -> CaptureMetadata:

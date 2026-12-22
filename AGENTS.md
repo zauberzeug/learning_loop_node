@@ -65,7 +65,10 @@ A `DataExchanger` sits on top of the communicator to move images and model zips
   model keeps serving until the new one is ready (unless `EXCLUSIVE_MODEL_BUILD` frees VRAM first).
   `OperationMode` gates whether updates may happen at all. Detections flow through
   `RelevanceFilter`, which writes selected images to the `Outbox` on disk; a separate upload process
-  drains it.
+  drains it. A detector's masks (the arrays of a `MaskDetectorLogic` and the PNG bytes of `upload_images`;
+  `Outbox.save` takes both) wait there as `image_{id}.prediction.{model_version}.png` beside the image, an array
+  encoded as PNG only when the outbox saves it and PNG bytes stored unchanged, and go to the loop in the same
+  `POST .../images`.
 
 `trainer/subprocess.py`, `trainer/batch_size.py` and `trainer/metrics.py` hold the parts of a
 trainer that are not framework-specific. `iterator_cpu_bound` runs a training generator in a
@@ -88,6 +91,10 @@ training when one of them is empty; a node that filters them further needs to ch
 `compute_validation_set` is a hyperparameter the library reads itself, like `max_batch_size`, so neither
 counts as undeclared; a trainer lists `COMPUTE_VALIDATION_SET_HYPERPARAMETER` among its own so the loop
 offers it as a switch.
+
+Masks travel as files, never in a data class. A trainer with `downloads_masks = True` finds an image's mask at
+`Training.mask_path(image)`, in the project's read-only cache keyed by `mask_updated`. An image whose mask fails to
+download is skipped; the training ends only when none of its masks is there, cached or downloaded.
 
 `trainer/cuda.py` is the one exception to that framework independence, and holds everything
 about a batch-size probe that torch has to answer. `limit_cuda_memory` turns a `--vram-limit-gb`

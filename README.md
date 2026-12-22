@@ -100,6 +100,8 @@ The entries `camera_id`, `tags`, `source` and `creation_date` apply to every ima
 
 Sending a camera's JPEG as it is (`format: 'jpeg'`) saves the bandwidth of a raw pixel array and spares the detector a re-encode for the upload.
 
+A detector logic that also implements `MaskDetectorLogic` (`evaluate_with_mask`, `batch_evaluate_with_masks`) predicts a mask per image, a uint8 array of the image's height and width with the confidence 0–255; the node never returns it, but uploads it with its image as the prediction of the model, encoded as PNG only then. A mask of another type or shape is dropped with an error log, and its image is uploaded without it.
+
 Example code can be found [in the rosys implementation](https://github.com/zauberzeug/rosys/blob/main/rosys/vision/detector_hardware.py).
 
 ### Upload API
@@ -123,6 +125,7 @@ The detector also has a **SocketIO** upload endpoint that can be used to upload 
   - `shape`: shape of the ndarray as tuple of ints (e.g. `(480, 640, 3)`) (raw only)
 - `metadata`: a dictionary representing the image metadata. If metadata contains detections and/or annotations, UUIDs for the classes are automatically determined based on the category names. Metadata should follow the schema of the `ImageMetadata` data class.
 - `upload_priority`: Optional boolean flag to prioritize the upload (defaults to False)
+- `predicted_masks`: Optional dictionary from a model version to the mask that model predicted for the image, an 8-bit greyscale PNG of the image's size with the confidence 0–255
 
 The endpoint returns `{'status': 'OK'}` if the upload was successful and `{'error': '<message>'}` otherwise.
 
@@ -224,6 +227,13 @@ The outbox mode can also be queried via:
 Trainers fetch the images and anntoations from the Learning Loop to train new models.
 
 - if the command line tool "jpeginfo" is installed, the downloader will drop corrupted images automatically
+
+### Masks
+
+A segmentation trainer sets `downloads_masks = True` to get the mask of every image with a `mask_updated` as a file at
+`self.training.mask_path(image)`: an 8-bit greyscale PNG of the image's size, 0 for background and 255 for foreground.
+The masks are cached in the project folder, keyed by `mask_updated`, and are read-only. An image whose mask fails to
+download is skipped; the training ends only when none of its masks is there, cached or downloaded.
 
 ### Training results
 

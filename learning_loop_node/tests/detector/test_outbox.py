@@ -1,14 +1,17 @@
 import asyncio
 import os
 import shutil
+from uuid import uuid4
 
 import numpy as np
 import pytest
 from PIL import Image
 
+from ...data_classes import ImageMetadata
 from ...detector.outbox import Outbox
 from ...globals import GLOBALS
-from ..test_helper import DETECTOR_PROJECT, project_name
+from ...loop_communication import LoopCommunicator
+from ..test_helper import DETECTOR_PROJECT, pixels, png, project_name
 
 PROJECT = project_name(DETECTOR_PROJECT)
 
@@ -62,6 +65,30 @@ async def test_set_outbox_mode(test_outbox: Outbox):
     await test_outbox.set_mode('continuous_upload')
     assert await wait_for_outbox_count(test_outbox, 0, timeout=15), 'File was not cleared even though outbox should be in continuous_upload'
     assert test_outbox.upload_counter == 1
+
+
+async def test_a_predicted_mask_is_stored_as_the_prediction_of_its_model(test_outbox: Outbox):
+    tag = f'predicted_mask_{uuid4().hex[:8]}'
+    image = np.random.default_rng().integers(0, 256, (300, 600, 3), dtype=np.uint8)  # no duplicate the loop drops
+    mask = np.tile(np.linspace(0, 255, 600, dtype=np.uint8), (300, 1))
+    loop_communicator = LoopCommunicator()
+    try:
+        response = await loop_communicator.get(f'/zauberzeug/projects/{PROJECT}/models')
+        assert response.status_code == 200, response.text
+        model = response.json()['models'][0]
+
+        await test_outbox.save(image, ImageMetadata(tags=[tag]), predicted_masks={model['version']: png(mask)})
+        await test_outbox.upload()
+        assert test_outbox.upload_counter == 1, 'the loop did not take the image with its mask'
+
+        response = await loop_communicator.get(f'/zauberzeug/projects/{PROJECT}/data?state=all&tags={tag}')
+        assert response.status_code == 200, response.text
+        [image_id] = response.json()['image_ids']
+        response = await loop_communicator.get(f'/zauberzeug/projects/{PROJECT}/images/{image_id}/mask/{model["id"]}')
+        assert response.status_code == 200, response.text
+        assert np.array_equal(pixels(response.content), mask)
+    finally:
+        await loop_communicator.shutdown()
 
 # ------------------------------ Helper functions --------------------------------------
 

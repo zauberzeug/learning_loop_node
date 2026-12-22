@@ -103,7 +103,8 @@ def test_without_val_images_the_training_selects_on_the_test_images():
 async def prepare(images: list[dict], hyperparameters: dict | None = None) -> Training:
     training = training_with([])
     training.hyperparameters = hyperparameters or {}
-    trainer = SimpleNamespace(node=SimpleNamespace(data_exchanger=MagicMock()), training=training)
+    trainer = SimpleNamespace(node=SimpleNamespace(data_exchanger=MagicMock()), training=training,
+                              downloads_masks=False)
     downloader = MagicMock(download_training_data=AsyncMock(return_value=(images, 0)))
     with patch.object(trainer_logic_generic, 'TrainingsDownloader', return_value=downloader):
         await TrainerLogicGeneric._prepare(trainer)  # type: ignore[arg-type]

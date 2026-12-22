@@ -3,6 +3,8 @@ import logging
 import os
 import shutil
 import zipfile
+from collections.abc import Callable, Coroutine, Sequence
+from functools import partial
 from glob import glob
 from http import HTTPStatus
 from io import BytesIO
@@ -10,6 +12,7 @@ from time import time
 from typing import Any, Dict, List, Optional
 
 import aiofiles  # type: ignore
+from PIL import Image
 
 from .data_classes import Context
 from .helpers.misc import create_resource_paths, create_task, is_valid_image, is_valid_uuid4
@@ -125,17 +128,9 @@ class DataExchanger():
         logging.info('Downloading %s new images to %s..', num_new_image_ids, image_folder)
         os.makedirs(image_folder, exist_ok=True)
 
-        progress_factor = 0.5 / num_new_image_ids  # second 50% of progress is for downloading images
-        for i in range(0, num_new_image_ids, chunk_size):
-            self.progress = 0.5 + i * progress_factor
-            chunk_paths = paths[i:i+chunk_size]
-            chunk_ids = new_image_uuids[i:i+chunk_size]
-            tasks = []
-            for j, chunk_j in enumerate(chunk_paths):
-                start = time()
-                tasks.append(create_task(self._download_one_image(chunk_j, chunk_ids[j], image_folder)))
-                await asyncio.sleep(max(0, 0.02 - (time() - start)))  # prevent too many requests at once
-            await asyncio.gather(*tasks)
+        downloads = [partial(self._download_one_image, path, image_id, image_folder)
+                     for path, image_id in zip(paths, new_image_uuids, strict=True)]
+        await self._download_in_chunks(downloads, chunk_size, track_progress=True)
         self.progress = 1.0
 
     async def _download_one_image(self, path: str, image_id: str, image_folder: str) -> None:
@@ -151,6 +146,44 @@ class DataExchanger():
             os.remove(filename)
         else:
             logging.debug('Downloaded image "%s"', filename)
+
+    async def download_masks(self, paths: dict[str, str]) -> None:
+        """Download the ground-truth mask of each image to its path, given as `{image_id: path}`.
+
+        A mask that fails to download or is no PNG of mode `L` is logged and not stored.
+        """
+        downloads = [partial(self._download_one_mask, image_id, path) for image_id, path in paths.items()]
+        await self._download_in_chunks(downloads, chunk_size=10, track_progress=False)
+
+    async def _download_one_mask(self, image_id: str, path: str) -> None:
+        url = f'/{self.context.organization}/projects/{self.context.project}/images/{image_id}/mask'
+        response = await self.loop_communicator.get(url)
+        if response.status_code != HTTPStatus.OK:
+            logger.error('bad status code %s for %s. Details: %s', response.status_code, url, response.text)
+            return
+        if not await asyncio.to_thread(_is_valid_mask, response.content):
+            logger.error('Invalid mask for image %s. Skipping it..', image_id)
+            return
+        async with aiofiles.open(f'{path}.tmp', 'wb') as f:
+            await f.write(response.content)
+        os.replace(f'{path}.tmp', path)
+        logger.debug('Downloaded mask "%s"', path)
+
+    async def _download_in_chunks(self, downloads: Sequence[Callable[[], Coroutine[Any, Any, None]]],
+                                  chunk_size: int, *, track_progress: bool) -> None:
+        """Run the downloads `chunk_size` at a time, starting them at least 20 ms apart.
+
+        With `track_progress`, `progress` runs over its second half, which belongs to the images.
+        """
+        for i in range(0, len(downloads), chunk_size):
+            if track_progress:
+                self.progress = 0.5 + i * (0.5 / len(downloads))
+            tasks = []
+            for download in downloads[i:i+chunk_size]:
+                start = time()
+                tasks.append(create_task(download()))
+                await asyncio.sleep(max(0, 0.02 - (time() - start)))
+            await asyncio.gather(*tasks)
 
     async def download_model(self, target_folder: str, context: Context, model_uuid: str, model_format: str) -> List[str]:
         """Downloads a model (and additional meta data like model.json) and returns the paths of the downloaded files.
@@ -242,3 +275,13 @@ class DataExchanger():
 def _rejects_upload(status_code: int) -> bool:
     """A client error other than 408 and 429 answers the same however often the upload is sent."""
     return 400 <= status_code < 500 and status_code not in (HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.TOO_MANY_REQUESTS)
+
+
+def _is_valid_mask(content: bytes) -> bool:
+    """A PNG of mode `L` that decodes completely; its size and its values are not checked."""
+    try:
+        with Image.open(BytesIO(content)) as image:
+            image.load()
+            return image.format == 'PNG' and image.mode == 'L'
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return False

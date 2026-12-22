@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import io
 import os
 import shutil
 import time
@@ -8,7 +9,9 @@ from collections.abc import Callable, Coroutine, Generator
 from glob import glob
 
 import httpx
+import numpy as np
 import pytest
+from PIL import Image
 
 from ..data_classes import BoxDetection, ClassificationDetection, Detections, PointDetection
 from ..data_classes.image_metadata import ImageMetadata
@@ -180,8 +183,44 @@ def get_dummy_detections() -> Detections:
                                     confidence=.42, category_id='some_id_4')])
 
 
+async def image_size(loop_communicator: LoopCommunicator, project: str, image_id: str) -> tuple[int, int]:
+    """The width and height of an image of `zauberzeug/<project>`, read from the image itself."""
+    response = await loop_communicator.get(f'/zauberzeug/projects/{project}/images/{image_id}/main')
+    assert response.status_code == 200, f'downloading image {image_id} answered {response.status_code}'
+    with Image.open(io.BytesIO(response.content)) as image:
+        return image.size
+
+
+def png(mask: np.ndarray) -> bytes:
+    """An 8-bit greyscale PNG of the mask, as the loop stores masks."""
+    buffer = io.BytesIO()
+    Image.fromarray(mask.astype(np.uint8)).save(buffer, format='PNG')
+    return buffer.getvalue()
+
+
+def pixels(png_bytes: bytes) -> np.ndarray:
+    with Image.open(io.BytesIO(png_bytes)) as image:
+        return np.array(image)
+
+
 def get_dummy_metadata() -> ImageMetadata:
     detections = get_dummy_detections()
     return ImageMetadata(box_detections=detections.box_detections,
                          point_detections=detections.point_detections,
                          classification_detections=detections.classification_detections)
+
+
+async def put_mask(loop_communicator: LoopCommunicator, project: str, image_id: str, mask: bytes) -> None:
+    """Store `mask` as the ground-truth mask of an image of `zauberzeug/<project>`."""
+    await loop_communicator.ensure_login()
+    # NOTE: LoopCommunicator.put sends files from paths under the field `files`; the loop expects `file`
+    response = await loop_communicator.async_client.put(
+        f'/api/zauberzeug/projects/{project}/images/{image_id}/mask', files={'file': ('mask.png', mask, 'image/png')})
+    assert response.status_code == 200, \
+        f'storing the mask of {image_id} answered {response.status_code}: {response.text}'
+
+
+async def delete_mask(loop_communicator: LoopCommunicator, project: str, image_id: str) -> None:
+    response = await loop_communicator.delete(f'/zauberzeug/projects/{project}/images/{image_id}/mask')
+    assert response.status_code == 200, \
+        f'deleting the mask of {image_id} answered {response.status_code}: {response.text}'
